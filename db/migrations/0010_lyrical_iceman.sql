@@ -1,0 +1,1 @@
+ALTER TABLE "merchants" ADD COLUMN "qris_mode" text DEFAULT 'DYNAMIC' NOT NULL;

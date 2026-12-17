@@ -71,6 +71,13 @@
       "when": 1794748218466,
       "tag": "0009_abnormal_freak",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797500108430,
+      "tag": "0010_lyrical_iceman",
+      "breakpoints": true
     }
   ]
 }

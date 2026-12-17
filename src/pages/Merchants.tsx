@@ -2,6 +2,7 @@ import React from 'react';
 import { Layout } from '../components/Layout.tsx';
 import { MerchantContext } from '../middleware/auth.ts';
 import { SystemSettingsConfig } from '../services/settings.ts';
+import type { QrisInspectionResult } from '../utils/qris.ts';
 
 interface Merchant {
   id: string;
@@ -11,6 +12,8 @@ interface Merchant {
   qrisPayload?: string;
   logoUrl?: string | null;
   syncMode?: 'STANDARD' | 'EXPRESS';
+  qrisMode?: 'DYNAMIC' | 'STATIC_WITH_AMOUNT';
+  qrisInspection?: QrisInspectionResult;
   status: 'ACTIVE' | 'NEEDS_OTP' | 'DISCONNECTED';
   todayTransactions: number;
   lastSync: string;
@@ -71,21 +74,85 @@ function SyncModeSelector({ prefix, defaultValue = 'STANDARD' }: { prefix: strin
   );
 }
 
+function QrisModeSelector({ prefix, defaultValue = 'DYNAMIC' }: { prefix: string; defaultValue?: 'DYNAMIC' | 'STATIC_WITH_AMOUNT' }) {
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+        QRIS Compatibility Mode (Tag 01)
+      </label>
+      <div className="grid grid-cols-1 gap-2">
+        <label className="relative flex items-start gap-3 p-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60 cursor-pointer hover:border-sky-400 dark:hover:border-sky-600 transition-colors">
+          <input
+            type="radio"
+            id={`${prefix}-qris-mode-dynamic`}
+            name="qris_mode"
+            value="DYNAMIC"
+            defaultChecked={defaultValue === 'DYNAMIC'}
+            className="mt-0.5 text-sky-600 focus:ring-sky-500"
+          />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-900 dark:text-zinc-50">Dynamic QRIS (Tag 01 = 12)</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                Standard EMVCo
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+              Standar resmi QRIS Dinamis. Nominal otomatis terkunci di semua bank &amp; e-wallet.
+            </p>
+          </div>
+        </label>
+        <label className="relative flex items-start gap-3 p-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60 cursor-pointer hover:border-amber-400 dark:hover:border-amber-600 transition-colors">
+          <input
+            type="radio"
+            id={`${prefix}-qris-mode-static`}
+            name="qris_mode"
+            value="STATIC_WITH_AMOUNT"
+            defaultChecked={defaultValue === 'STATIC_WITH_AMOUNT'}
+            className="mt-0.5 text-amber-600 focus:ring-amber-500"
+          />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-900 dark:text-zinc-50">Static + Nominal (Tag 01 = 11)</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                Bank Fallback
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+              Gunakan jika m-banking tertentu menolak Tag 01=12 pada NMID statis. Tetap menyisipkan Tag 54 (nominal).
+            </p>
+          </div>
+        </label>
+      </div>
+    </div>
+  );
+}
+
 interface MerchantsPageProps {
   merchants: Merchant[];
   currentUser?: any;
   activeMerchant?: MerchantContext | null;
   accessibleMerchants?: MerchantContext[];
   systemSettings?: SystemSettingsConfig;
+  qrisError?: string;
 }
 
-export function MerchantsPage({ merchants, currentUser, activeMerchant, accessibleMerchants, systemSettings }: MerchantsPageProps) {
+export function MerchantsPage({ merchants, currentUser, activeMerchant, accessibleMerchants, systemSettings, qrisError }: MerchantsPageProps) {
   return (
     <Layout activePath="/merchants" user={currentUser} activeMerchant={activeMerchant} accessibleMerchants={accessibleMerchants} systemSettings={systemSettings}>
       
       {/* ========================================================================= */}
       {/* 1. HEADER SECTION */}
       {/* ========================================================================= */}
+      {qrisError && (
+        <div className="mb-6 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 rounded-xl p-4 flex items-start gap-3 text-xs text-red-800 dark:text-red-300">
+          <svg className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /></svg>
+          <div>
+            <p className="font-bold">Validasi QRIS Gagal</p>
+            <p className="mt-0.5">{qrisError}</p>
+          </div>
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8 border-b border-slate-200 dark:border-zinc-800 pb-5">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-zinc-50 tracking-tight">
@@ -266,6 +333,24 @@ export function MerchantsPage({ merchants, currentUser, activeMerchant, accessib
                         )}
                       </dd>
                     </div>
+                    <div className="flex justify-between items-center">
+                      <dt className="text-slate-500 dark:text-zinc-400">QRIS Health</dt>
+                      <dd>
+                        {merchant.qrisInspection?.valid && !merchant.qrisInspection?.isMock ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300" title={merchant.qrisInspection.nmid ? `NMID: ${merchant.qrisInspection.nmid}` : ''}>
+                            ✓ Valid EMVCo · {merchant.qrisMode === 'STATIC_WITH_AMOUNT' ? '01:11' : '01:12'}
+                          </span>
+                        ) : merchant.qrisInspection?.isMock ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                            ⚠ Demo / Mock QRIS
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300">
+                            ✕ Invalid QRIS
+                          </span>
+                        )}
+                      </dd>
+                    </div>
                   </dl>
                 </div>
 
@@ -345,6 +430,7 @@ export function MerchantsPage({ merchants, currentUser, activeMerchant, accessib
                         data-phone={merchant.phoneNumber}
                         data-payload={merchant.qrisPayload}
                         data-sync-mode={merchant.syncMode || 'STANDARD'}
+                        data-qris-mode={merchant.qrisMode || 'DYNAMIC'}
                       >
                         Edit Merchant Details
                       </button>
@@ -788,6 +874,7 @@ export function MerchantsPage({ merchants, currentUser, activeMerchant, accessib
               <div>
                 <label htmlFor="edit-merchant-qris-payload" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Static QRIS Payload</label>
                 <textarea id="edit-merchant-qris-payload" name="qris_payload" rows={3} className="w-full bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-lg p-3 text-xs font-mono text-slate-900 dark:text-zinc-50 focus:ring-2 focus:ring-sky-500 outline-none"></textarea>
+                <div id="edit-qris-inspector" className="mt-1.5 text-[11px] rounded-lg px-2.5 py-1.5 bg-slate-100 dark:bg-zinc-800/70 text-slate-600 dark:text-zinc-300 hidden"></div>
               </div>
               <div>
                 <label htmlFor="edit-qris-file-input" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Replace QRIS Image</label>
@@ -799,6 +886,7 @@ export function MerchantsPage({ merchants, currentUser, activeMerchant, accessib
                 <input type="file" id="edit-logo-file-input" name="logo_image" accept="image/*" className="w-full text-xs text-slate-500" />
                 <span id="edit-logo-name-preview" className="text-[10px] text-slate-400 mt-1 block">Leave empty to keep existing logo</span>
               </div>
+              <QrisModeSelector prefix="edit" />
               <SyncModeSelector prefix="edit" />
               <p className="text-[10px] text-amber-600 dark:text-amber-400">
                 Note: Changing Sync Mode will stop the current session and require re-verifying OTP.
@@ -835,12 +923,18 @@ export function MerchantsPage({ merchants, currentUser, activeMerchant, accessib
               </div>
               <div>
                 <label htmlFor="add-qris-file-input" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Upload Static QRIS Image</label>
-                <input type="file" id="add-qris-file-input" name="qris_image" required accept="image/*" className="w-full text-xs text-slate-500" />
+                <input type="file" id="add-qris-file-input" name="qris_image" accept="image/*" className="w-full text-xs text-slate-500" />
+              </div>
+              <div>
+                <label htmlFor="add-merchant-qris-payload" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Static QRIS Payload (Opsional jika upload gambar)</label>
+                <textarea id="add-merchant-qris-payload" name="qris_payload" rows={2} placeholder="000201010211..." className="w-full bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-lg p-2.5 text-xs font-mono text-slate-900 dark:text-zinc-50 focus:ring-2 focus:ring-sky-500 outline-none"></textarea>
+                <div id="add-qris-inspector" className="mt-1.5 text-[11px] rounded-lg px-2.5 py-1.5 bg-slate-100 dark:bg-zinc-800/70 text-slate-600 dark:text-zinc-300 hidden"></div>
               </div>
               <div>
                 <label htmlFor="add-logo-file-input" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Upload Store Logo (Optional)</label>
                 <input type="file" id="add-logo-file-input" name="logo_image" accept="image/*" className="w-full text-xs text-slate-500" />
               </div>
+              <QrisModeSelector prefix="add" defaultValue="DYNAMIC" />
               <SyncModeSelector prefix="add" defaultValue="STANDARD" />
             </div>
             <div className="p-6 border-t border-slate-100 dark:border-zinc-800/60 bg-slate-50/50 dark:bg-zinc-900/30 flex gap-3">
@@ -1199,6 +1293,7 @@ export function MerchantsPage({ merchants, currentUser, activeMerchant, accessib
                 const phone = this.getAttribute('data-phone');
                 const payload = this.getAttribute('data-payload') || '';
                 const syncMode = this.getAttribute('data-sync-mode') || 'STANDARD';
+                const qrisMode = this.getAttribute('data-qris-mode') || 'DYNAMIC';
                 const form = document.getElementById('edit-merchant-form');
                 if (form) form.action = '/api/v1/merchants/' + id + '/edit';
                 const editName = document.getElementById('edit-merchant-name');
@@ -1206,16 +1301,91 @@ export function MerchantsPage({ merchants, currentUser, activeMerchant, accessib
                 const editPayload = document.getElementById('edit-merchant-qris-payload');
                 const editStd = document.getElementById('edit-sync-mode-standard');
                 const editExp = document.getElementById('edit-sync-mode-express');
+                const editQrisDyn = document.getElementById('edit-qris-mode-dynamic');
+                const editQrisStat = document.getElementById('edit-qris-mode-static');
                 if (editName) editName.value = name;
                 if (editPhone) editPhone.value = phone;
-                if (editPayload) editPayload.value = payload;
+                if (editPayload) {
+                  editPayload.value = payload;
+                  if (typeof window.__inspectQrisPayload === 'function') {
+                    window.__inspectQrisPayload(payload, 'edit-qris-inspector');
+                  }
+                }
                 if (editStd && editExp) {
                   editStd.checked = syncMode !== 'EXPRESS';
                   editExp.checked = syncMode === 'EXPRESS';
                 }
+                if (editQrisDyn && editQrisStat) {
+                  editQrisDyn.checked = qrisMode !== 'STATIC_WITH_AMOUNT';
+                  editQrisStat.checked = qrisMode === 'STATIC_WITH_AMOUNT';
+                }
                 openSheet('sheet-edit-merchant');
               });
             });
+
+            // Live QRIS Inspector helper
+            function renderInspectorBox(boxId, data) {
+              const box = document.getElementById(boxId);
+              if (!box) return;
+              if (!data) { box.classList.add('hidden'); return; }
+              box.classList.remove('hidden');
+              if (data.success && data.inspection) {
+                const info = data.inspection;
+                const warn = info.isMock ? ' (⚠ Mock/Demo QRIS)' : '';
+                box.className = 'mt-1.5 text-[11px] rounded-lg px-2.5 py-1.5 ' + (info.isMock
+                  ? 'bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-900/50'
+                  : 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50');
+                box.textContent = '✓ Valid EMVCo' + warn + ' · Merchant: ' + (info.merchantName || '-') + (info.nmid ? ' · NMID: ' + info.nmid : '');
+              } else {
+                box.className = 'mt-1.5 text-[11px] rounded-lg px-2.5 py-1.5 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/50';
+                box.textContent = '✕ ' + (data.error || (data.inspection && data.inspection.errors && data.inspection.errors.join(' ')) || 'Payload QRIS tidak valid');
+              }
+            }
+
+            window.__inspectQrisPayload = function(payload, boxId) {
+              const box = document.getElementById(boxId);
+              if (!payload || !payload.trim()) {
+                if (box) box.classList.add('hidden');
+                return;
+              }
+              fetch('/api/v1/merchants/inspect-qris', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ payload: payload.trim() })
+              })
+                .then(r => r.json())
+                .then(data => renderInspectorBox(boxId, data))
+                .catch(() => {});
+            };
+
+            function bindQrisLiveInspect(fileInputId, textareaId, boxId) {
+              const fileInput = document.getElementById(fileInputId);
+              const textArea = document.getElementById(textareaId);
+              if (fileInput) {
+                fileInput.addEventListener('change', function() {
+                  const file = this.files && this.files[0];
+                  if (!file) return;
+                  const fd = new FormData();
+                  fd.append('qris_image', file);
+                  fetch('/api/v1/merchants/inspect-qris', { method: 'POST', body: fd })
+                    .then(r => r.json())
+                    .then(data => {
+                      if (data.payload && textArea) {
+                        textArea.value = data.payload;
+                      }
+                      renderInspectorBox(boxId, data);
+                    })
+                    .catch(() => {});
+                });
+              }
+              if (textArea) {
+                textArea.addEventListener('input', function() {
+                  window.__inspectQrisPayload(this.value, boxId);
+                });
+              }
+            }
+            bindQrisLiveInspect('edit-qris-file-input', 'edit-merchant-qris-payload', 'edit-qris-inspector');
+            bindQrisLiveInspect('add-qris-file-input', 'add-merchant-qris-payload', 'add-qris-inspector');
 
             // =========================================================================
             // MULTI-CHANNEL STORE NOTIFICATIONS LOGIC (v1.1.0)

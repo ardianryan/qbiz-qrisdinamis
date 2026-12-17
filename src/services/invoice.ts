@@ -122,7 +122,8 @@ export async function createInvoiceCore(params: CreateInvoiceParams): Promise<Cr
     const staticPayload = (mList.length > 0 && mList[0].qrisPayload)
       ? mList[0].qrisPayload
       : DEFAULT_MOCK_STATIC_QRIS;
-    dynamicQrisString = generateDynamicQRIS(staticPayload, totalAmount, newInvoiceId);
+    const qrisMode = (mList.length > 0 && (mList[0] as any).qrisMode === 'STATIC_WITH_AMOUNT') ? 'STATIC_WITH_AMOUNT' : 'DYNAMIC';
+    dynamicQrisString = generateDynamicQRIS(staticPayload, totalAmount, newInvoiceId, qrisMode);
   } catch (_e) {
     dynamicQrisString = '';
   }

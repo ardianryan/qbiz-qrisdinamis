@@ -2,6 +2,26 @@
 
 All notable changes to the **QBiz Gateway Hub** project will be documented in this file. The versioning scheme follows [Semantic Versioning (SemVer)](https://semver.org/).
 
+## [1.4.4] - 2026-12-17
+
+### Fixed
+- **Cross-Bank QRIS Compatibility (EMVCo / ASPI)**:
+  - Fixed corrupted TLV length (`3859`) in `DEFAULT_MOCK_STATIC_QRIS` that previously truncated generated QRIS payloads mid-tag.
+  - Replaced `indexOf('6304')` stripping in `generateDynamicQRIS` with ordered TLV parsing (`parseTLVOrdered`) so `'6304'` inside tag values (e.g., postal codes or merchant IDs) is preserved safely.
+  - Stripped conflicting Tip/Convenience Indicator tags (`Tag 55`–`57`) when injecting fixed transaction amount (`Tag 54`), ensuring `Tag 53` (`360`) and `Tag 58` (`ID`) are always present.
+  - Hardened `decodeQRISFromImage()` with proper `byteOffset`/`byteLength` slicing and multi-pass resize + contrast/grayscale fallback.
+  - Removed silent fallback to mock QRIS when uploaded QRIS images fail to decode; added explicit validation errors.
+  - Increased QR SVG quiet zone to `margin: 2` (`errorCorrectionLevel: 'M'`) for reliable cross-bank camera scanning.
+- **Multi-Merchant Webhook Visibility**:
+  - Updated `/developer` and `GET /api/v1/developer/webhooks` to list all accessible webhooks across stores without hiding endpoints behind the active sidebar store filter.
+
+### Added
+- **Per-Merchant QRIS Compatibility Mode (`qris_mode`) & Live Inspector**:
+  - Added `qris_mode` (`DYNAMIC` `Tag 01=12` vs `STATIC_WITH_AMOUNT` `Tag 01=11` + `Tag 54`) in `merchants` schema, endpoints, adapters, and UI.
+  - Added `inspectQRISPayload()`, `POST /api/v1/merchants/inspect-qris`, and live QRIS Health badges (`Valid EMVCo`, `NMID`, `Demo / Mock`, `Invalid`) in the Merchants Manager.
+
+---
+
 ## [1.4.3] - 2026-11-24
 
 ### Fixed

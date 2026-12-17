@@ -23,7 +23,7 @@ import { activeDirectListeners } from './worker/direct-api-listener.ts';
 import { authMiddleware, requireRole, hashPassword, verifyPassword, COOKIE_SECRET, UserSession, MerchantContext } from './src/middleware/auth.ts';
 import { securityHeadersMiddleware, clientIpMiddleware, createRateLimiter, bodySizeLimiter } from './src/middleware/security.ts';
 import { resolveBaseUrl } from './src/utils/url.ts';
-import { generateDynamicQRIS, decodeQRISFromImage } from './src/utils/qris.ts';
+import { generateDynamicQRIS, decodeQRISFromImage, DEFAULT_MOCK_STATIC_QRIS, inspectQRISPayload } from './src/utils/qris.ts';
 import { dispatchMerchantNotifications, testChannelNotification, DEFAULT_TEMPLATES, isValidOutboundUrl } from './src/services/notification.ts';
 import { getSystemSettings, updateSystemSettings, invalidateSettingsCache, SystemSettingsConfig } from './src/services/settings.ts';
 import { createApiKey, listApiKeys, revokeApiKey, deleteApiKey, verifyApiKeyAndScope, AVAILABLE_SCOPES, ApiKeyRecord } from './src/services/api-keys.ts';
@@ -47,8 +47,6 @@ function wantsJson(c: any): boolean {
   const accept = (c.req.header('accept') || '').toLowerCase();
   return accept.includes('application/json') && !accept.includes('text/html');
 }
-
-const DEFAULT_MOCK_STATIC_QRIS = "00020101021138590014ID.CO.QRIS.WWW0215ID10200845344330303UMI51440014ID.CO.QRIS.WWW0215ID10200845344330303UMI5204581253033605802ID5920Resto Ayam Bakar Cbk6009Mojokerto6105613006304D116";
 
 export const app = new Hono();
 
@@ -125,6 +123,11 @@ async function runAutoMigrations() {
     // Ensure sync_mode exists on merchants table
     await db.execute(sql`
       ALTER TABLE "merchants" ADD COLUMN IF NOT EXISTS "sync_mode" text DEFAULT 'STANDARD' NOT NULL;
+    `);
+
+    // Ensure qris_mode exists on merchants table
+    await db.execute(sql`
+      ALTER TABLE "merchants" ADD COLUMN IF NOT EXISTS "qris_mode" text DEFAULT 'DYNAMIC' NOT NULL;
     `);
   } catch (err: any) {
     console.warn('[Boot] Self-healing DDL notice:', err.message);
@@ -807,14 +810,18 @@ app.get('/merchants', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADMIN']), a
     qrisPayload: m.qrisPayload || '',
     logoUrl: m.logoUrl,
     syncMode: (m.syncMode || 'STANDARD') as 'STANDARD' | 'EXPRESS',
+    qrisMode: ((m as any).qrisMode === 'STATIC_WITH_AMOUNT' ? 'STATIC_WITH_AMOUNT' : 'DYNAMIC') as 'DYNAMIC' | 'STATIC_WITH_AMOUNT',
+    qrisInspection: inspectQRISPayload(m.qrisPayload || ''),
     status: m.status as any,
     todayTransactions: (m as any).todayTransactions || 0,
     lastSync: (m as any).lastSync || (m.createdAt ? m.createdAt.toISOString().slice(0, 19).replace('T', ' ') : 'N/A')
   }));
 
+  const qrisError = c.req.query('qris_error') || '';
+
   (c as any).set('title', 'Multi-Merchant Manager');
   return c.render(
-    <MerchantsPage merchants={formattedMerchants} currentUser={user} activeMerchant={activeMerchant} accessibleMerchants={accessibleMerchants} systemSettings={settings} />
+    <MerchantsPage merchants={formattedMerchants} currentUser={user} activeMerchant={activeMerchant} accessibleMerchants={accessibleMerchants} systemSettings={settings} qrisError={qrisError} />
   );
 });
 
@@ -1587,6 +1594,42 @@ function validateAndGetImageExt(file?: File): string | null {
   return ext;
 }
 
+// API: Inspect & Validate QRIS Payload or Uploaded Image
+app.post('/api/v1/merchants/inspect-qris', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADMIN']), async (c) => {
+  try {
+    const contentType = c.req.header('content-type') || '';
+    let payload = '';
+    if (contentType.includes('application/json')) {
+      const body = await c.req.json().catch(() => ({}));
+      payload = String(body.payload || '').trim();
+    } else {
+      const body = await c.req.parseBody();
+      payload = body.payload ? String(body.payload).trim() : '';
+      const qrisImage = (body.qrisImage || body.qris_image) as File | undefined;
+      if (!payload && qrisImage && typeof qrisImage === 'object' && typeof qrisImage.name === 'string' && qrisImage.size > 0) {
+        if (!validateAndGetImageExt(qrisImage)) {
+          return c.json({ success: false, error: 'Format gambar tidak didukung. Gunakan PNG, JPG, JPEG, atau WEBP.' }, 400);
+        }
+        const tempPath = `./static/uploads/_inspect_${Date.now()}.tmp`;
+        await Deno.mkdir('./static/uploads', { recursive: true });
+        await Deno.writeFile(tempPath, new Uint8Array(await qrisImage.arrayBuffer()));
+        try {
+          payload = (await decodeQRISFromImage(tempPath)) || '';
+        } finally {
+          try { await Deno.remove(tempPath); } catch (_) {}
+        }
+        if (!payload) {
+          return c.json({ success: false, error: 'Gambar QRIS tidak dapat terbaca. Pastikan gambar jelas atau tempelkan string Static QRIS Payload.' }, 400);
+        }
+      }
+    }
+    const inspection = inspectQRISPayload(payload);
+    return c.json({ success: inspection.valid, payload, inspection });
+  } catch (err: any) {
+    return c.json({ success: false, error: err.message || 'Gagal memeriksa QRIS.' }, 400);
+  }
+});
+
 // API: Edit Merchant
 app.post('/api/v1/merchants/:id/edit', requireRole(['SUPER_ADMIN', 'ADMIN']), async (c) => {
   const id = c.req.param('id');
@@ -1643,22 +1686,33 @@ app.post('/api/v1/merchants/:id/edit', requireRole(['SUPER_ADMIN', 'ADMIN']), as
 
       // Decode QRIS payload automatically if payload wasn't manually typed
       if (!qrisPayload) {
+        let decoded: string | null = null;
         try {
-          const decoded = await decodeQRISFromImage(filePath);
-          if (decoded) {
-            finalQrisPayload = decoded;
-            console.log(`[QRIS Decoder] Successfully extracted QRIS payload from edited image: ${decoded}`);
-          }
+          decoded = await decodeQRISFromImage(filePath);
         } catch (err: any) {
           console.error(`[QRIS Decoder] Failed decoding edited image:`, err);
         }
+        if (!decoded) {
+          return c.redirect('/merchants?qris_error=' + encodeURIComponent('Gambar QRIS gagal dibaca. Mohon upload gambar QRIS yang lebih jelas/tanpa crop berlebih, atau tempelkan string Static QRIS Payload secara manual.'));
+        }
+        finalQrisPayload = decoded;
+        console.log(`[QRIS Decoder] Successfully extracted QRIS payload from edited image: ${decoded}`);
       }
     } else if (qrisPayload && qrisPayload !== currentMerchant.qrisPayload) {
       finalQrisPayload = qrisPayload;
     }
 
+    if (finalQrisPayload && finalQrisPayload !== currentMerchant.qrisPayload) {
+      const inspection = inspectQRISPayload(finalQrisPayload);
+      if (!inspection.valid) {
+        return c.redirect('/merchants?qris_error=' + encodeURIComponent(`Payload QRIS tidak valid: ${inspection.errors.join(' ')}`));
+      }
+    }
+
     const rawSyncMode = String(body.syncMode || body.sync_mode || currentMerchant.syncMode || 'STANDARD').trim().toUpperCase();
     const nextSyncMode: 'STANDARD' | 'EXPRESS' = rawSyncMode === 'EXPRESS' ? 'EXPRESS' : 'STANDARD';
+    const rawQrisMode = String(body.qrisMode || body.qris_mode || (currentMerchant as any).qrisMode || 'DYNAMIC').trim().toUpperCase();
+    const nextQrisMode: 'DYNAMIC' | 'STATIC_WITH_AMOUNT' = rawQrisMode === 'STATIC_WITH_AMOUNT' ? 'STATIC_WITH_AMOUNT' : 'DYNAMIC';
     const modeChanged = nextSyncMode !== currentMerchant.syncMode;
 
     if (modeChanged) {
@@ -1672,6 +1726,7 @@ app.post('/api/v1/merchants/:id/edit', requireRole(['SUPER_ADMIN', 'ADMIN']), as
       qrisPayload: finalQrisPayload,
       logoUrl: finalLogoUrl,
       syncMode: nextSyncMode,
+      qrisMode: nextQrisMode,
       ...(modeChanged ? { status: 'NEEDS_OTP' as const } : {}),
     }).where(eq(merchants.id, id));
 
@@ -1725,21 +1780,28 @@ app.post('/api/v1/merchants', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADM
     await Deno.writeFile(filePath, new Uint8Array(arrayBuffer));
 
     if (!finalQrisPayload) {
+      let decoded: string | null = null;
       try {
-        const decoded = await decodeQRISFromImage(filePath);
-        if (decoded) {
-          finalQrisPayload = decoded;
-          console.log(`[QRIS Decoder] Successfully extracted QRIS payload from image: ${decoded}`);
-        }
+        decoded = await decodeQRISFromImage(filePath);
       } catch (err: any) {
         console.error(`[QRIS Decoder] Failed decoding uploaded image:`, err);
       }
+      if (!decoded) {
+        return c.redirect('/merchants?qris_error=' + encodeURIComponent('Gambar QRIS gagal dibaca oleh sistem. Mohon upload gambar QRIS yang jelas atau tempelkan Static QRIS Payload secara manual.'));
+      }
+      finalQrisPayload = decoded;
+      console.log(`[QRIS Decoder] Successfully extracted QRIS payload from image: ${decoded}`);
     }
   }
 
-  // Fallback to default static QRIS if neither image nor payload is provided
+  // Fallback to default static QRIS only when neither image nor payload was supplied (e.g. API/test creation)
   if (!finalQrisPayload) {
     finalQrisPayload = DEFAULT_MOCK_STATIC_QRIS;
+  } else {
+    const inspection = inspectQRISPayload(finalQrisPayload);
+    if (!inspection.valid) {
+      return c.redirect('/merchants?qris_error=' + encodeURIComponent(`Payload QRIS tidak valid: ${inspection.errors.join(' ')}`));
+    }
   }
 
   let logoUrl: string | null = null;
@@ -1754,6 +1816,8 @@ app.post('/api/v1/merchants', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADM
 
   const rawSyncMode = String(body.syncMode || body.sync_mode || 'STANDARD').trim().toUpperCase();
   const syncMode: 'STANDARD' | 'EXPRESS' = rawSyncMode === 'EXPRESS' ? 'EXPRESS' : 'STANDARD';
+  const rawQrisMode = String(body.qrisMode || body.qris_mode || 'DYNAMIC').trim().toUpperCase();
+  const qrisMode: 'DYNAMIC' | 'STATIC_WITH_AMOUNT' = rawQrisMode === 'STATIC_WITH_AMOUNT' ? 'STATIC_WITH_AMOUNT' : 'DYNAMIC';
 
   try {
     await db.insert(merchants).values({
@@ -1765,6 +1829,7 @@ app.post('/api/v1/merchants', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADM
       logoUrl: logoUrl,
       sessionFilePath: `sessions/${newId}.json`,
       syncMode,
+      qrisMode,
       status: 'NEEDS_OTP'
     });
 
@@ -2182,7 +2247,8 @@ app.post('/api/v1/invoices', invoiceApiRateLimiter, async (c) => {
     const staticPayload = (mList.length > 0 && mList[0].qrisPayload) 
       ? mList[0].qrisPayload 
       : DEFAULT_MOCK_STATIC_QRIS;
-    dynamicQrisString = generateDynamicQRIS(staticPayload, totalAmount, newInvoiceId);
+    const qrisMode = (mList.length > 0 && (mList[0] as any).qrisMode === 'STATIC_WITH_AMOUNT') ? 'STATIC_WITH_AMOUNT' : 'DYNAMIC';
+    dynamicQrisString = generateDynamicQRIS(staticPayload, totalAmount, newInvoiceId, qrisMode);
   } catch (_e) {}
 
   if (dynamicQrisString) {
@@ -2324,12 +2390,14 @@ app.get('/pay/:id', async (c) => {
 
     // Generate Dynamic QRIS payload
     const staticPayload = merchant.qrisPayload ? merchant.qrisPayload : DEFAULT_MOCK_STATIC_QRIS;
-    const dynamicQrisString = generateDynamicQRIS(staticPayload, invoice.totalAmount, invoice.id);
+    const qrisMode = (merchant as any).qrisMode === 'STATIC_WITH_AMOUNT' ? 'STATIC_WITH_AMOUNT' : 'DYNAMIC';
+    const dynamicQrisString = generateDynamicQRIS(staticPayload, invoice.totalAmount, invoice.id, qrisMode);
 
-    // Generate QR code SVG
+    // Generate QR code SVG with standard 2-module quiet zone for cross-bank scanner reliability
     const qrSvgHtml = await QRCode.toString(dynamicQrisString, { 
       type: 'svg', 
-      margin: 1
+      margin: 2,
+      errorCorrectionLevel: 'M'
     });
 
     // Render Checkout Page with standard HTML5 DOCTYPE
@@ -2758,7 +2826,7 @@ const handleHealthCheck = async (c: any) => {
 
   return c.json({
     status: isHealthy ? 'healthy' : 'degraded',
-    version: 'v1.4.3',
+    version: 'v1.4.4',
     timestamp: new Date().toISOString(),
     uptime_seconds: uptimeSeconds,
     database: {

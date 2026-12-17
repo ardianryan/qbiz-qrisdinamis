@@ -173,7 +173,8 @@ doitAdapter.post('/v1/payments', async (c) => {
     if (existing.merchantId) {
       const mList = await db.select().from(merchants).where(eq(merchants.id, existing.merchantId));
       if (mList.length > 0) {
-        qrisPayload = generateDynamicQRIS(mList[0].qrisPayload || DEFAULT_MOCK_STATIC_QRIS, existing.totalAmount, existing.id);
+        const qrisMode = (mList[0] as any).qrisMode === 'STATIC_WITH_AMOUNT' ? 'STATIC_WITH_AMOUNT' : 'DYNAMIC';
+        qrisPayload = generateDynamicQRIS(mList[0].qrisPayload || DEFAULT_MOCK_STATIC_QRIS, existing.totalAmount, existing.id, qrisMode);
       }
     }
     return c.json(formatDoitPayment(existing, qrisPayload, baseUrl), 200);
@@ -246,7 +247,8 @@ doitAdapter.get('/v1/payments/:id', async (c) => {
   if (inv.merchantId) {
     const mList = await db.select().from(merchants).where(eq(merchants.id, inv.merchantId));
     if (mList.length > 0) {
-      qrisPayload = generateDynamicQRIS(mList[0].qrisPayload || DEFAULT_MOCK_STATIC_QRIS, inv.totalAmount, inv.id);
+      const qrisMode = (mList[0] as any).qrisMode === 'STATIC_WITH_AMOUNT' ? 'STATIC_WITH_AMOUNT' : 'DYNAMIC';
+      qrisPayload = generateDynamicQRIS(mList[0].qrisPayload || DEFAULT_MOCK_STATIC_QRIS, inv.totalAmount, inv.id, qrisMode);
     }
   }
 
