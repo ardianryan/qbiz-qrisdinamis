@@ -2,6 +2,13 @@
 
 All notable changes to the **QBiz Gateway Hub** project will be documented in this file. The versioning scheme follows [Semantic Versioning (SemVer)](https://semver.org/).
 
+## [1.4.5] - 2026-12-18
+
+### Security
+- Updated `engines.node` constraint in `package.json` from `>=26.12.1` to `>=26.15.1` (`>=22.23.4 || >=24.22.1 || >=26.15.1`) to require the patched Node.js 26.x release (CVSS 9.8).
+
+---
+
 ## [1.4.4] - 2026-12-17
 
 ### Fixed
