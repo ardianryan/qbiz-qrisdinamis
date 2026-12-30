@@ -652,9 +652,10 @@ export async function verifyGoBizOTP(merchantId: string, otpCode: string) {
         console.warn(`[Worker ${merchantId}] Could not extract Bearer token. Will rely on cookies only.`);
       }
 
-      // 3. Save token + mark ACTIVE in DB
+      // 3. Save encrypted token + mark ACTIVE in DB
+      const encryptedToken = accessToken ? await encryptSession(accessToken) : null;
       await db.update(merchants)
-        .set({ status: 'ACTIVE', sessionToken: accessToken || null })
+        .set({ status: 'ACTIVE', sessionToken: encryptedToken })
         .where(eq(merchants.id, merchantId));
 
       // 4. CLOSE browser — key change! No more persistent Chromium memory.

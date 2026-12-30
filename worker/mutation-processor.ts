@@ -136,7 +136,7 @@ export async function processIncomingMutations(merchantId: string, transactionLi
 export async function dispatchWebhook(invoice: any, txTime: string, retryCount = 0) {
   console.log(`[Webhook] Dispatching callback for invoice ${invoice.id} (Attempt ${retryCount + 1})...`);
 
-  let secretKey = Deno.env.get("WEBHOOK_SECRET") || "qbiz_secret_key_hmac_2026";
+  let secretKey = Deno.env.get("WEBHOOK_SECRET") || "";
   let targetUrl = invoice.callbackUrl;
 
   if (invoice.userId) {
@@ -163,6 +163,11 @@ export async function dispatchWebhook(invoice: any, txTime: string, retryCount =
 
   if (!isValidOutboundUrl(targetUrl)) {
     console.error(`[Webhook] Aborted dispatching invoice ${invoice.id}: target url rejected by SSRF guard: ${targetUrl}`);
+    return;
+  }
+
+  if (!secretKey) {
+    console.error(`[Webhook] Aborted dispatching invoice ${invoice.id}: no WEBHOOK_SECRET or user webhook secret configured.`);
     return;
   }
 
@@ -268,6 +273,7 @@ export async function dispatchWebhook(invoice: any, txTime: string, retryCount =
       method: 'POST',
       headers: outgoingHeaders,
       body: outgoingBody,
+      redirect: 'error',
       signal: AbortSignal.timeout(10000)
     });
 

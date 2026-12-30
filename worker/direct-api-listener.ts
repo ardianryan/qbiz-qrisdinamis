@@ -205,7 +205,8 @@ export async function triggerDirectGoBizOTP(merchantId: string): Promise<{ succe
     pendingOtpRequests.set(merchantId, pendingData);
     try {
       await Deno.mkdir('sessions', { recursive: true });
-      await Deno.writeTextFile(`sessions/${merchantId}.otp.json`, JSON.stringify(pendingData));
+      const encryptedOtp = await encryptSession(JSON.stringify(pendingData));
+      await Deno.writeTextFile(`sessions/${merchantId}.otp.json`, encryptedOtp);
     } catch (_) {}
 
     const channel = (data?.data?.next_state?.state || 'sms').toUpperCase();
@@ -228,7 +229,12 @@ export async function verifyDirectGoBizOTP(merchantId: string, otpCode: string):
     try {
       const diskOtp = await Deno.readTextFile(`sessions/${merchantId}.otp.json`);
       if (diskOtp) {
-        pending = JSON.parse(diskOtp);
+        try {
+          pending = JSON.parse(await decryptSession(diskOtp));
+        } catch (_) {
+          // Legacy plaintext fallback for in-flight OTP files during upgrade
+          pending = JSON.parse(diskOtp);
+        }
       }
     } catch (_) {}
   }
@@ -301,8 +307,9 @@ export async function verifyDirectGoBizOTP(merchantId: string, otpCode: string):
       await Deno.remove(`sessions/${merchantId}.otp.json`);
     } catch (_) {}
 
+    const encryptedToken = await encryptSession(accessToken);
     await db.update(merchants)
-      .set({ status: 'ACTIVE', sessionToken: accessToken })
+      .set({ status: 'ACTIVE', sessionToken: encryptedToken })
       .where(eq(merchants.id, merchantId));
 
     startDirectApiListener(merchantId).catch(() => {});
@@ -363,7 +370,8 @@ export async function refreshDirectApiToken(merchantId: string): Promise<DirectA
     };
 
     await saveDirectTokenSession(merchantId, updated);
-    await db.update(merchants).set({ sessionToken: accessToken, status: 'ACTIVE' }).where(eq(merchants.id, merchantId));
+    const encryptedToken = await encryptSession(accessToken);
+    await db.update(merchants).set({ sessionToken: encryptedToken, status: 'ACTIVE' }).where(eq(merchants.id, merchantId));
     console.log(`[Express ${merchantId}] Direct API token refreshed cleanly.`);
     return updated;
   } catch (err: any) {

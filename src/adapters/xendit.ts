@@ -135,9 +135,17 @@ xenditAdapter.post('/v2/invoices', async (c) => {
     }, 400);
   }
 
-  // Resolve target merchant
-  let targetMerchantId = auth.authResult.merchantId || body.merchant_id;
+  // Resolve target merchant with strict tenant scoping
+  const isGlobalAdmin = auth.authResult.userRole === 'SUPER_ADMIN' || auth.authResult.userRole === 'ADMIN';
+  let targetMerchantId = auth.authResult.merchantId || (isGlobalAdmin ? body.merchant_id : null);
   let targetMerchant: any = null;
+
+  if (auth.authResult.merchantId && body.merchant_id && body.merchant_id !== auth.authResult.merchantId) {
+    return c.json({
+      error_code: 'FORBIDDEN',
+      message: `API key is strictly scoped to merchant '${auth.authResult.merchantId}'.`
+    }, 403);
+  }
 
   if (targetMerchantId) {
     const mList = await db.select().from(merchants).where(eq(merchants.id, targetMerchantId));
@@ -145,6 +153,12 @@ xenditAdapter.post('/v2/invoices', async (c) => {
   }
 
   if (!targetMerchant) {
+    if (!isGlobalAdmin) {
+      return c.json({
+        error_code: 'MERCHANT_NOT_FOUND',
+        message: 'No accessible merchant store associated with this API key.'
+      }, 403);
+    }
     const all = await db.select().from(merchants);
     if (all.length > 0) {
       targetMerchant = all[0];
@@ -212,6 +226,20 @@ xenditAdapter.get('/v2/invoices/:id', async (c) => {
   }
 
   const inv = matched[0];
+  const isGlobalAdmin = auth.authResult.userRole === 'SUPER_ADMIN' || auth.authResult.userRole === 'ADMIN';
+  if (!isGlobalAdmin && auth.authResult.merchantId && inv.merchantId !== auth.authResult.merchantId) {
+    return c.json({
+      error_code: 'FORBIDDEN',
+      message: 'API key does not have access to this invoice.'
+    }, 403);
+  }
+  if (!isGlobalAdmin && !auth.authResult.merchantId && inv.userId !== auth.authResult.userId) {
+    return c.json({
+      error_code: 'FORBIDDEN',
+      message: 'API key does not have access to this invoice.'
+    }, 403);
+  }
+
   let merchantName = 'QBiz Merchant';
   let merchantLogo: string | null = null;
   if (inv.merchantId) {
@@ -236,10 +264,23 @@ xenditAdapter.get('/v2/invoices', async (c) => {
 
   const externalId = c.req.query('external_id');
   const limit = Math.min(parseInt(c.req.query('limit') || '10', 10), 100);
+  const isGlobalAdmin = auth.authResult.userRole === 'SUPER_ADMIN' || auth.authResult.userRole === 'ADMIN';
+
+  const conditions: any[] = [];
+  if (externalId) {
+    conditions.push(eq(invoices.orderId, externalId));
+  }
+  if (!isGlobalAdmin) {
+    if (auth.authResult.merchantId) {
+      conditions.push(eq(invoices.merchantId, auth.authResult.merchantId));
+    } else if (auth.authResult.userId) {
+      conditions.push(eq(invoices.userId, auth.authResult.userId));
+    }
+  }
 
   let query = db.select().from(invoices);
-  if (externalId) {
-    query = query.where(eq(invoices.orderId, externalId)) as any;
+  if (conditions.length > 0) {
+    query = query.where(and(...conditions)) as any;
   }
 
   const results = await query.orderBy(desc(invoices.createdAt)).limit(limit);
@@ -274,6 +315,19 @@ const expireInvoiceHandler = async (c: any) => {
   }
 
   const inv = matched[0];
+  const isGlobalAdmin = auth.authResult.userRole === 'SUPER_ADMIN' || auth.authResult.userRole === 'ADMIN';
+  if (!isGlobalAdmin && auth.authResult.merchantId && inv.merchantId !== auth.authResult.merchantId) {
+    return c.json({
+      error_code: 'FORBIDDEN',
+      message: 'API key does not have access to expire this invoice.'
+    }, 403);
+  }
+  if (!isGlobalAdmin && !auth.authResult.merchantId && inv.userId !== auth.authResult.userId) {
+    return c.json({
+      error_code: 'FORBIDDEN',
+      message: 'API key does not have access to expire this invoice.'
+    }, 403);
+  }
   if (inv.status === 'PAID') {
     return c.json({
       error_code: 'INVOICE_ALREADY_PAID',

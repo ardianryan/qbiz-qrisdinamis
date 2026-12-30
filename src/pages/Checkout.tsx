@@ -505,7 +505,10 @@ export function CheckoutPage({ invoice, merchant, qrSvgHtml }: CheckoutPageProps
                    type === 'warning' ? 'bg-white/95 dark:bg-zinc-900/95 border-amber-200 dark:border-amber-900/80 text-amber-950 dark:text-amber-50' :
                    'bg-white/95 dark:bg-zinc-900/95 border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-50');
 
-                toast.innerHTML = '<div class="text-xs font-semibold leading-relaxed flex-1">' + message + '</div>';
+                const msgDiv = document.createElement('div');
+                msgDiv.className = 'text-xs font-semibold leading-relaxed flex-1';
+                msgDiv.textContent = String(message == null ? '' : message);
+                toast.appendChild(msgDiv);
                 container.appendChild(toast);
                 requestAnimationFrame(() => toast.classList.remove('opacity-0', 'translate-y-2'));
                 setTimeout(() => {

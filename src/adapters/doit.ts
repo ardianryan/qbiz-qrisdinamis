@@ -161,9 +161,50 @@ doitAdapter.post('/v1/payments', async (c) => {
     }, 400);
   }
 
-  // Idempotency: Check if request with same reference/orderId already pending
+  // Resolve target merchant ID with strict tenant scoping
+  const isGlobalAdmin = auth.authResult.userRole === 'SUPER_ADMIN' || auth.authResult.userRole === 'ADMIN';
+  if (auth.authResult.merchantId && body.merchant_id && body.merchant_id !== auth.authResult.merchantId) {
+    return c.json({
+      error: {
+        code: 'forbidden',
+        message: `API key is strictly scoped to merchant '${auth.authResult.merchantId}'.`,
+        doc_url: 'https://doit.id/docs/#errors'
+      }
+    }, 403);
+  }
+
+  let targetMerchantId = auth.authResult.merchantId || (isGlobalAdmin ? body.merchant_id : null);
+  if (!targetMerchantId) {
+    if (!isGlobalAdmin) {
+      return c.json({
+        error: {
+          code: 'invalid_request',
+          message: 'No accessible merchant store associated with this API key.',
+          doc_url: 'https://doit.id/docs/#errors'
+        }
+      }, 403);
+    }
+    const allMerchants = await db.select().from(merchants);
+    if (allMerchants.length > 0) {
+      targetMerchantId = allMerchants[0].id;
+    } else {
+      return c.json({
+        error: {
+          code: 'invalid_request',
+          message: 'No active merchant store registered in QBiz.',
+          doc_url: 'https://doit.id/docs/#errors'
+        }
+      }, 400);
+    }
+  }
+
+  // Idempotency: Check if request with same reference/orderId already pending for this merchant
   const existingInvoices = await db.select().from(invoices)
-    .where(and(eq(invoices.orderId, reference), eq(invoices.status, 'PENDING')));
+    .where(and(
+      eq(invoices.orderId, reference),
+      eq(invoices.merchantId, targetMerchantId),
+      eq(invoices.status, 'PENDING')
+    ));
   if (existingInvoices.length > 0) {
     const existing = existingInvoices[0];
     const baseUrl = resolveBaseUrl(c);
@@ -178,23 +219,6 @@ doitAdapter.post('/v1/payments', async (c) => {
       }
     }
     return c.json(formatDoitPayment(existing, qrisPayload, baseUrl), 200);
-  }
-
-  // Resolve target merchant ID
-  let targetMerchantId = auth.authResult.merchantId || body.merchant_id;
-  if (!targetMerchantId) {
-    const allMerchants = await db.select().from(merchants);
-    if (allMerchants.length > 0) {
-      targetMerchantId = allMerchants[0].id;
-    } else {
-      return c.json({
-        error: {
-          code: 'invalid_request',
-          message: 'No active merchant store registered in QBiz.',
-          doc_url: 'https://doit.id/docs/#errors'
-        }
-      }, 400);
-    }
   }
 
   const baseUrl = resolveBaseUrl(c);
@@ -242,6 +266,26 @@ doitAdapter.get('/v1/payments/:id', async (c) => {
   }
 
   const inv = matched[0];
+  const isGlobalAdmin = auth.authResult.userRole === 'SUPER_ADMIN' || auth.authResult.userRole === 'ADMIN';
+  if (!isGlobalAdmin && auth.authResult.merchantId && inv.merchantId !== auth.authResult.merchantId) {
+    return c.json({
+      error: {
+        code: 'forbidden',
+        message: 'API key does not have access to this payment.',
+        doc_url: 'https://doit.id/docs/#errors'
+      }
+    }, 403);
+  }
+  if (!isGlobalAdmin && !auth.authResult.merchantId && inv.userId !== auth.authResult.userId) {
+    return c.json({
+      error: {
+        code: 'forbidden',
+        message: 'API key does not have access to this payment.',
+        doc_url: 'https://doit.id/docs/#errors'
+      }
+    }, 403);
+  }
+
   const baseUrl = resolveBaseUrl(c);
   let qrisPayload = '';
   if (inv.merchantId) {
@@ -267,13 +311,26 @@ doitAdapter.get('/v1/payments', async (c) => {
   const statusParam = c.req.query('status');
   const limitParam = parseInt(c.req.query('limit') || '25', 10);
   const limit = Math.min(Math.max(1, limitParam), 100);
+  const isGlobalAdmin = auth.authResult.userRole === 'SUPER_ADMIN' || auth.authResult.userRole === 'ADMIN';
 
-  let query = db.select().from(invoices);
+  const conditions: any[] = [];
   if (reference) {
-    query = query.where(eq(invoices.orderId, reference)) as any;
+    conditions.push(eq(invoices.orderId, reference));
   }
   if (statusParam) {
-    query = query.where(eq(invoices.status, statusParam.toUpperCase() as any)) as any;
+    conditions.push(eq(invoices.status, statusParam.toUpperCase() as any));
+  }
+  if (!isGlobalAdmin) {
+    if (auth.authResult.merchantId) {
+      conditions.push(eq(invoices.merchantId, auth.authResult.merchantId));
+    } else if (auth.authResult.userId) {
+      conditions.push(eq(invoices.userId, auth.authResult.userId));
+    }
+  }
+
+  let query = db.select().from(invoices);
+  if (conditions.length > 0) {
+    query = query.where(and(...conditions)) as any;
   }
 
   const results = await query.orderBy(desc(invoices.createdAt)).limit(limit);

@@ -366,6 +366,7 @@ export async function testWebhookEndpoint(
         'X-QBiz-Delivery': `dlv_${Date.now()}`,
       },
       body: JSON.stringify(testPayload),
+      redirect: 'error',
       signal: controller.signal,
     });
     clearTimeout(timeout);
@@ -477,6 +478,7 @@ export async function dispatchWebhooksForInvoice(
             'X-QBiz-Delivery': `dlv_${Date.now()}_${target.id.slice(-4)}`,
           },
           body: JSON.stringify(payload),
+          redirect: 'error',
           signal: controller.signal,
         });
         clearTimeout(timeout);

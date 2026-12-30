@@ -233,6 +233,7 @@ export async function sendDiscordNotification(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      redirect: 'error',
       signal: AbortSignal.timeout(10000),
     });
 
@@ -325,6 +326,7 @@ export async function sendWhatsAppGowaNotification(
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      redirect: 'error',
       signal: AbortSignal.timeout(10000),
     });
 
@@ -501,8 +503,14 @@ export async function notifySessionExpired(merchantId: string) {
     if (notifList.length === 0) return;
     const config = notifList[0];
 
+    const escHtml = (s: string) => s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
     const warningTextHtml = `⚠️ <b>PERINGATAN KONEKSI GOBIZ KEDALUWARSA</b>\n\n` +
-      `Sesi login GoBiz untuk merchant <b>${merchant.name}</b> (${merchant.phoneNumber}) telah kedaluwarsa.\n\n` +
+      `Sesi login GoBiz untuk merchant <b>${escHtml(merchant.name)}</b> (${escHtml(merchant.phoneNumber)}) telah kedaluwarsa.\n\n` +
       `📌 <i>Pencatatan mutasi transaksi otomatis sementara terhenti.</i>\n` +
       `👉 Silakan buka dashboard QBiz dan klik tombol <b>Re-Auth OTP</b> untuk menghubungkan kembali toko Anda.`;
 
@@ -515,38 +523,48 @@ export async function notifySessionExpired(merchantId: string) {
 
     // Telegram
     if (config.telegramEnabled && config.telegramBotToken && config.telegramChatId) {
-      tasks.push(
-        fetch(`https://api.telegram.org/bot${config.telegramBotToken}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: config.telegramChatId,
-            text: warningTextHtml,
-            parse_mode: 'HTML'
-          }),
-          signal: AbortSignal.timeout(10000)
-        }).then(res => {
-          if (!res.ok) console.warn(`[Notification] Telegram session alert HTTP ${res.status} for ${merchantId}`);
-          else console.log(`[Notification] Telegram session alert delivered for ${merchantId}`);
-        }).catch(err => console.warn(`[Notification] Telegram session alert error for ${merchantId}:`, err.message))
-      );
+      const token = config.telegramBotToken.trim();
+      if (/^[0-9]+:[a-zA-Z0-9_\-]+$/.test(token)) {
+        tasks.push(
+          fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: config.telegramChatId,
+              text: warningTextHtml,
+              parse_mode: 'HTML'
+            }),
+            signal: AbortSignal.timeout(10000)
+          }).then(res => {
+            if (!res.ok) console.warn(`[Notification] Telegram session alert HTTP ${res.status} for ${merchantId}`);
+            else console.log(`[Notification] Telegram session alert delivered for ${merchantId}`);
+          }).catch(err => console.warn(`[Notification] Telegram session alert error for ${merchantId}:`, err.message))
+        );
+      } else {
+        console.warn(`[Notification] Invalid Telegram Bot Token format for ${merchantId}`);
+      }
     }
 
     // Discord
     if (config.discordEnabled && config.discordWebhookUrl) {
-      tasks.push(
-        fetch(config.discordWebhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            content: warningTextPlain.replace(/\*/g, '**')
-          }),
-          signal: AbortSignal.timeout(10000)
-        }).then(res => {
-          if (!res.ok) console.warn(`[Notification] Discord session alert HTTP ${res.status} for ${merchantId}`);
-          else console.log(`[Notification] Discord session alert delivered for ${merchantId}`);
-        }).catch(err => console.warn(`[Notification] Discord session alert error for ${merchantId}:`, err.message))
-      );
+      if (isValidOutboundUrl(config.discordWebhookUrl.trim())) {
+        tasks.push(
+          fetch(config.discordWebhookUrl.trim(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              content: warningTextPlain.replace(/\*/g, '**')
+            }),
+            redirect: 'error',
+            signal: AbortSignal.timeout(10000)
+          }).then(res => {
+            if (!res.ok) console.warn(`[Notification] Discord session alert HTTP ${res.status} for ${merchantId}`);
+            else console.log(`[Notification] Discord session alert delivered for ${merchantId}`);
+          }).catch(err => console.warn(`[Notification] Discord session alert error for ${merchantId}:`, err.message))
+        );
+      } else {
+        console.warn(`[Notification] Discord webhook URL rejected by SSRF guard for ${merchantId}`);
+      }
     }
 
     // WhatsApp (GOWA)

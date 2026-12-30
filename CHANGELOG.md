@@ -2,6 +2,31 @@
 
 All notable changes to the **QBiz Gateway Hub** project will be documented in this file. The versioning scheme follows [Semantic Versioning (SemVer)](https://semver.org/).
 
+## [1.4.6] - 2026-12-30
+
+### Security
+- **Auth & Tenant Isolation**:
+  - Enforced authenticated session, role check (`SUPER_ADMIN`, `ADMIN`, `REGIONAL_ADMIN`, `MERCHANT`), and merchant ownership validation on `POST /api/v1/invoices/:id/reconcile`.
+  - Restricted `POST /api/v1/sandbox/simulate-payment` to authorized roles with invoice merchant ownership verification.
+  - Added `accessibleMerchants` tenant check on `POST /api/v1/merchants/:id/notifications/test`.
+  - Hashed regenerated legacy API keys with SHA-256 (`hashApiKey`) in `POST /api/v1/developer/regenerate-key`.
+- **Multi-Gateway Adapter Hardening (`Duitku`, `Xendit`, `doit.id`)**:
+  - Enforced MD5 signature verification and merchant scoping on Duitku `POST /webapi/api/merchant/transactionStatus`, and removed the hardcoded fallback secret `'qbiz_duitku_key_2026'`.
+  - Enforced tenant scoping (`merchantId` / `userId`) on Xendit and `doit.id` create, list, detail, expire, and idempotency paths.
+- **XSS Mitigation**:
+  - Added `escapeHtml()` in `Transactions.tsx` dynamic table/mobile card rendering (`updateTableDOM`).
+  - Replaced direct HTML string interpolation with `.textContent` in `Layout.tsx` and `Checkout.tsx` toast notifications.
+- **SSRF, Secrets & Storage at Rest**:
+  - Added `redirect: 'error'` on outbound webhook and notification `fetch()` calls (`mutation-processor.ts`, `webhooks.ts`, `notification.ts`).
+  - Added `isValidOutboundUrl` check for Discord, Telegram token format check, and HTML escaping for merchant fields in `notifySessionExpired`.
+  - Removed the hardcoded `"qbiz_secret_key_hmac_2026"` fallback in `worker/mutation-processor.ts`; dispatch now aborts cleanly if neither user `webhookSecret` nor `WEBHOOK_SECRET` env is configured.
+  - Encrypted `sessions/${merchantId}.otp.json` (with legacy plaintext fallback for in-flight files) and `merchants.sessionToken` at rest using `encryptSession()`.
+  - Added magic-byte validation (`hasValidImageMagicBytes`) for PNG, JPEG, and WEBP uploads prior to writing to `./static/uploads/`.
+- **Dependencies**:
+  - Updated `hono` to `^4.13.28` (fixes **GHSA-fchq-xxfc-3c5m**; `npm audit` now reports 0 vulnerabilities), `@hono/node-server` `^2.2.0`, `postgres` `^3.4.12`, `@types/react` `^19.3.4`, `@types/node` `^26.6.12`, `tsx` `^4.23.16`/`^4.23.18`, and `typescript` `^7.1.2`.
+
+---
+
 ## [1.4.5] - 2026-12-18
 
 ### Security

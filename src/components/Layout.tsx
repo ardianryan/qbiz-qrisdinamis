@@ -1333,12 +1333,17 @@ export function Layout({ children, activePath, user, activeMerchant, accessibleM
 
               toast.innerHTML = iconSvg +
                 '<div class="flex-1 min-w-0">' +
-                  '<p class="text-xs font-bold leading-none">' + title + '</p>' +
-                  '<p class="text-xs text-slate-600 dark:text-zinc-400 mt-1.5 leading-normal break-words">' + message + '</p>' +
+                  '<p class="text-xs font-bold leading-none toast-title"></p>' +
+                  '<p class="text-xs text-slate-600 dark:text-zinc-400 mt-1.5 leading-normal break-words toast-message"></p>' +
                 '</div>' +
                 '<button class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 transition-colors shrink-0 -mr-1 -mt-1 p-1 cursor-pointer">' +
                   '<svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>' +
                 '</button>';
+
+              const titleEl = toast.querySelector('.toast-title');
+              const msgEl = toast.querySelector('.toast-message');
+              if (titleEl) titleEl.textContent = String(title);
+              if (msgEl) msgEl.textContent = String(message);
 
               const closeBtn = toast.querySelector('button');
               const dismiss = () => {

@@ -26,7 +26,7 @@ import { resolveBaseUrl } from './src/utils/url.ts';
 import { generateDynamicQRIS, decodeQRISFromImage, DEFAULT_MOCK_STATIC_QRIS, inspectQRISPayload } from './src/utils/qris.ts';
 import { dispatchMerchantNotifications, testChannelNotification, DEFAULT_TEMPLATES, isValidOutboundUrl } from './src/services/notification.ts';
 import { getSystemSettings, updateSystemSettings, invalidateSettingsCache, SystemSettingsConfig } from './src/services/settings.ts';
-import { createApiKey, listApiKeys, revokeApiKey, deleteApiKey, verifyApiKeyAndScope, AVAILABLE_SCOPES, ApiKeyRecord } from './src/services/api-keys.ts';
+import { createApiKey, listApiKeys, revokeApiKey, deleteApiKey, verifyApiKeyAndScope, hashApiKey, AVAILABLE_SCOPES, ApiKeyRecord } from './src/services/api-keys.ts';
 import { createWebhookEndpoint, listWebhookEndpoints, deleteWebhookEndpoint, toggleWebhookStatus, testWebhookEndpoint, AVAILABLE_WEBHOOK_EVENTS, WebhookEndpoint, dispatchWebhooksForInvoice } from './src/services/webhooks.ts';
 import { migrate } from 'npm:drizzle-orm/postgres-js/migrator';
 import { doitAdapter } from './src/adapters/doit.ts';
@@ -1524,6 +1524,10 @@ app.post('/api/v1/merchants/:id/notifications', requireRole(['SUPER_ADMIN', 'ADM
 // 3. Test Channel Notification
 app.post('/api/v1/merchants/:id/notifications/test', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADMIN']), async (c) => {
   const id = c.req.param('id');
+  const accessibleMerchants = ((c as any).get('accessibleMerchants') as MerchantContext[]) || [];
+  if (!accessibleMerchants.some(m => m.id === id)) {
+    return c.json({ success: false, error: 'Access denied to merchant store.' }, 403);
+  }
   const body = await c.req.json();
   const channel = body.channel as 'telegram' | 'discord' | 'whatsapp';
   const config = body.config || {};
@@ -1594,6 +1598,22 @@ function validateAndGetImageExt(file?: File): string | null {
   return ext;
 }
 
+function hasValidImageMagicBytes(bytes: Uint8Array, ext: string): boolean {
+  if (bytes.length < 12) return false;
+  if (ext === 'png') {
+    return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+      && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  }
+  if (ext === 'jpg' || ext === 'jpeg') {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (ext === 'webp') {
+    return bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+      && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+  }
+  return false;
+}
+
 // API: Inspect & Validate QRIS Payload or Uploaded Image
 app.post('/api/v1/merchants/inspect-qris', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADMIN']), async (c) => {
   try {
@@ -1607,12 +1627,17 @@ app.post('/api/v1/merchants/inspect-qris', requireRole(['SUPER_ADMIN', 'ADMIN', 
       payload = body.payload ? String(body.payload).trim() : '';
       const qrisImage = (body.qrisImage || body.qris_image) as File | undefined;
       if (!payload && qrisImage && typeof qrisImage === 'object' && typeof qrisImage.name === 'string' && qrisImage.size > 0) {
-        if (!validateAndGetImageExt(qrisImage)) {
+        const inspectExt = validateAndGetImageExt(qrisImage);
+        if (!inspectExt) {
           return c.json({ success: false, error: 'Format gambar tidak didukung. Gunakan PNG, JPG, JPEG, atau WEBP.' }, 400);
+        }
+        const inspectBytes = new Uint8Array(await qrisImage.arrayBuffer());
+        if (!hasValidImageMagicBytes(inspectBytes, inspectExt)) {
+          return c.json({ success: false, error: 'Konten file gambar tidak valid.' }, 400);
         }
         const tempPath = `./static/uploads/_inspect_${Date.now()}.tmp`;
         await Deno.mkdir('./static/uploads', { recursive: true });
-        await Deno.writeFile(tempPath, new Uint8Array(await qrisImage.arrayBuffer()));
+        await Deno.writeFile(tempPath, inspectBytes);
         try {
           payload = (await decodeQRISFromImage(tempPath)) || '';
         } finally {
@@ -1669,8 +1694,11 @@ app.post('/api/v1/merchants/:id/edit', requireRole(['SUPER_ADMIN', 'ADMIN']), as
       const logoExt = validateAndGetImageExt(logoImage)!;
       const logoFilePath = `${tempDir}/logo_${id}.${logoExt}`;
       finalLogoUrl = `/static/uploads/logo_${id}.${logoExt}`;
-      const logoBuffer = await logoImage.arrayBuffer();
-      await Deno.writeFile(logoFilePath, new Uint8Array(logoBuffer));
+      const logoBytes = new Uint8Array(await logoImage.arrayBuffer());
+      if (!hasValidImageMagicBytes(logoBytes, logoExt)) {
+        return c.text('Invalid logo image content.', 400);
+      }
+      await Deno.writeFile(logoFilePath, logoBytes);
       console.log(`[Logo Edit] Successfully updated logo to ${logoFilePath}`);
     }
 
@@ -1681,8 +1709,11 @@ app.post('/api/v1/merchants/:id/edit', requireRole(['SUPER_ADMIN', 'ADMIN']), as
       const filePath = `${tempDir}/${id}.${ext}`;
       fileUrl = `/static/uploads/${id}.${ext}`;
 
-      const arrayBuffer = await qrisImage.arrayBuffer();
-      await Deno.writeFile(filePath, new Uint8Array(arrayBuffer));
+      const qrisBytes = new Uint8Array(await qrisImage.arrayBuffer());
+      if (!hasValidImageMagicBytes(qrisBytes, ext)) {
+        return c.text('Invalid QRIS image content.', 400);
+      }
+      await Deno.writeFile(filePath, qrisBytes);
 
       // Decode QRIS payload automatically if payload wasn't manually typed
       if (!qrisPayload) {
@@ -1776,8 +1807,11 @@ app.post('/api/v1/merchants', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADM
     const filePath = `${tempDir}/${newId}.${ext}`;
     fileUrl = `/static/uploads/${newId}.${ext}`;
 
-    const arrayBuffer = await qrisImage.arrayBuffer();
-    await Deno.writeFile(filePath, new Uint8Array(arrayBuffer));
+    const qrisBytes = new Uint8Array(await qrisImage.arrayBuffer());
+    if (!hasValidImageMagicBytes(qrisBytes, ext)) {
+      return c.text('Invalid QRIS image content.', 400);
+    }
+    await Deno.writeFile(filePath, qrisBytes);
 
     if (!finalQrisPayload) {
       let decoded: string | null = null;
@@ -1809,8 +1843,11 @@ app.post('/api/v1/merchants', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADM
     const logoExt = validateAndGetImageExt(logoImage)!;
     const logoFilePath = `${tempDir}/logo_${newId}.${logoExt}`;
     logoUrl = `/static/uploads/logo_${newId}.${logoExt}`;
-    const logoBuffer = await logoImage.arrayBuffer();
-    await Deno.writeFile(logoFilePath, new Uint8Array(logoBuffer));
+    const logoBytes = new Uint8Array(await logoImage.arrayBuffer());
+    if (!hasValidImageMagicBytes(logoBytes, logoExt)) {
+      return c.text('Invalid logo image content.', 400);
+    }
+    await Deno.writeFile(logoFilePath, logoBytes);
     console.log(`[Logo Upload] Successfully saved logo to ${logoFilePath}`);
   }
 
@@ -1938,7 +1975,8 @@ app.post('/api/v1/developer/regenerate-key', requireRole(['SUPER_ADMIN', 'ADMIN'
   const newKey = `qbiz_api_key_live_2026_${hex}`;
   
   try {
-    await db.update(users).set({ apiKey: newKey }).where(eq(users.id, user.id));
+    const hashedKey = await hashApiKey(newKey);
+    await db.update(users).set({ apiKey: hashedKey }).where(eq(users.id, user.id));
     return c.json({ success: true, apiKey: newKey });
   } catch (err: any) {
     return c.json({ success: false, error: err.message }, 500);
@@ -2283,7 +2321,9 @@ app.post('/api/v1/invoices', invoiceApiRateLimiter, async (c) => {
 
 // View: Secure Checkout Page
 // API Sandbox simulation endpoint
-app.post('/api/v1/sandbox/simulate-payment', async (c) => {
+app.post('/api/v1/sandbox/simulate-payment', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADMIN', 'MERCHANT']), async (c) => {
+  const currentUser = (c as any).get('user') as UserSession;
+  const accessibleMerchants = ((c as any).get('accessibleMerchants') as MerchantContext[]) || [];
   try {
     const body = await c.req.json();
     const invoiceId = body.invoiceId;
@@ -2296,6 +2336,16 @@ app.post('/api/v1/sandbox/simulate-payment', async (c) => {
       return c.json({ success: false, error: 'Invoice not found' }, 404);
     }
     const invoice = invList[0];
+
+    if (currentUser.role !== 'SUPER_ADMIN' && currentUser.role !== 'ADMIN') {
+      const isAllowed = invoice.merchantId && (
+        accessibleMerchants.some(m => m.id === invoice.merchantId) ||
+        currentUser.merchantId === invoice.merchantId
+      );
+      if (!isAllowed) {
+        return c.json({ success: false, error: 'Forbidden: Access denied to this invoice.' }, 403);
+      }
+    }
 
     const isSandboxGlobally = Deno.env.get("SANDBOX_MODE") === "true";
     if (!invoice.isSandbox && !isSandboxGlobally) {
@@ -2541,12 +2591,61 @@ app.get('/api/v1/invoices/:id/status', invoiceStatusRateLimiter, async (c) => {
 // API: Manual Invoice Reconciliation (Force Match via GoBiz Transaction ID or Instant Confirm)
 app.post('/api/v1/invoices/:id/reconcile', async (c) => {
   const id = c.req.param('id');
+
+  // authMiddleware skips /api/v1/invoices/*, so explicitly enforce session & role authorization here
+  let currentUser = (c as any).get('user') as UserSession | undefined;
+  if (!currentUser) {
+    try {
+      const sessionUserId = await getSignedCookie(c, COOKIE_SECRET, 'session');
+      if (sessionUserId) {
+        const userList = await db.select().from(users).where(eq(users.id, sessionUserId));
+        if (userList.length > 0) {
+          currentUser = {
+            id: userList[0].id,
+            name: userList[0].name,
+            email: userList[0].email,
+            role: userList[0].role as UserSession['role'],
+            merchantId: userList[0].merchantId
+          };
+        }
+      }
+    } catch (_e) {}
+  }
+
+  if (!currentUser) {
+    return c.json({ success: false, error: 'Unauthorized' }, 401);
+  }
+
+  if (!['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADMIN', 'MERCHANT'].includes(currentUser.role)) {
+    return c.json({ success: false, error: 'Forbidden' }, 403);
+  }
+
   try {
     const invList = await db.select().from(invoices).where(eq(invoices.id, id));
     if (invList.length === 0) {
       return c.json({ success: false, error: 'Invoice not found' }, 404);
     }
     const invoice = invList[0];
+
+    if (currentUser.role === 'MERCHANT') {
+      if (!invoice.merchantId || invoice.merchantId !== currentUser.merchantId) {
+        return c.json({ success: false, error: 'Forbidden: Access denied to this invoice.' }, 403);
+      }
+    } else if (currentUser.role === 'REGIONAL_ADMIN') {
+      if (!invoice.merchantId) {
+        return c.json({ success: false, error: 'Forbidden: Access denied to this invoice.' }, 403);
+      }
+      const mapping = await db.select()
+        .from(regionalAdminMerchants)
+        .where(and(
+          eq(regionalAdminMerchants.userId, currentUser.id),
+          eq(regionalAdminMerchants.merchantId, invoice.merchantId)
+        ));
+      if (mapping.length === 0) {
+        return c.json({ success: false, error: 'Forbidden: Access denied to this invoice.' }, 403);
+      }
+    }
+
     if (invoice.status === 'PAID') {
       return c.json({ success: true, message: 'Invoice already PAID', invoice });
     }
@@ -2826,7 +2925,7 @@ const handleHealthCheck = async (c: any) => {
 
   return c.json({
     status: isHealthy ? 'healthy' : 'degraded',
-    version: 'v1.4.4',
+    version: 'v1.4.6',
     timestamp: new Date().toISOString(),
     uptime_seconds: uptimeSeconds,
     database: {

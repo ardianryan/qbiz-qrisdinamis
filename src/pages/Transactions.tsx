@@ -1070,6 +1070,15 @@ export function TransactionsPage({ merchants, transactions, currentUser, activeM
                 } catch (_err) {}
               }
 
+              function escapeHtml(val) {
+                return String(val == null ? '' : val)
+                  .replace(/&/g, '&amp;')
+                  .replace(/</g, '&lt;')
+                  .replace(/>/g, '&gt;')
+                  .replace(/"/g, '&quot;')
+                  .replace(/'/g, '&#39;');
+              }
+
               function updateTableDOM(transactions) {
                 const tbody = document.getElementById('desktop-tx-tbody');
                 const mobileList = document.getElementById('mobile-tx-list');
@@ -1113,27 +1122,37 @@ export function TransactionsPage({ merchants, transactions, currentUser, activeM
                   const totalVal = Number(tx.totalAmount);
                   const thousandsVal = Math.floor(totalVal / 1000).toLocaleString('id-ID');
                   const unitsVal = String(totalVal % 1000).padStart(3, '0');
-                  const custName = tx.customerName || '';
-                  const custPhone = tx.customerPhone || '';
+                  const safeId = escapeHtml(tx.id);
+                  const safeOrderId = escapeHtml(tx.orderId);
+                  const safeMerchantId = escapeHtml(tx.merchantId);
+                  const safeMerchantName = escapeHtml(tx.merchantName);
+                  const safeCustName = escapeHtml(tx.customerName || '');
+                  const safeCustPhone = escapeHtml(tx.customerPhone || '');
+                  const safeTimestamp = escapeHtml(tx.timestamp);
+                  const safeStatus = escapeHtml(tx.status);
+                  const safeWebhookStatus = escapeHtml(tx.webhookStatus);
+                  const rawGf = tx.gofoodTransactionId ? String(tx.gofoodTransactionId) : '';
+                  const safeGfShort = rawGf ? escapeHtml(rawGf.length > 16 ? rawGf.slice(0, 8) + '...' + rawGf.slice(-4) : rawGf) : '';
+                  const safeGfFull = rawGf ? escapeHtml(rawGf) : '';
 
                   tbodyHtml += \`
                     <tr class="hover:bg-slate-50/50 dark:hover:bg-zinc-800/40 transition-colors border-b border-slate-100 dark:border-zinc-800/60 tx-row"
-                        data-merchant="\${tx.merchantId}"
-                        data-merchant-name="\${tx.merchantName}"
-                        data-status="\${tx.status}"
-                        data-amount="\${tx.totalAmount}"
-                        data-timestamp="\${tx.timestamp}"
-                        data-order-id="\${tx.orderId}"
-                        data-invoice-id="\${tx.id}"
-                        data-search-term="\${tx.id} \${tx.orderId} \${tx.totalAmount} \${tx.merchantName} \${custName} \${custPhone}">
-                      <td class="px-4 py-3.5 text-xs text-slate-500 dark:text-zinc-400 font-mono">\${tx.timestamp}</td>
-                      <td class="px-4 py-3.5 text-sm font-semibold text-slate-800 dark:text-zinc-200">\${tx.merchantName}</td>
+                        data-merchant="\${safeMerchantId}"
+                        data-merchant-name="\${safeMerchantName}"
+                        data-status="\${safeStatus}"
+                        data-amount="\${totalVal}"
+                        data-timestamp="\${safeTimestamp}"
+                        data-order-id="\${safeOrderId}"
+                        data-invoice-id="\${safeId}"
+                        data-search-term="\${safeId} \${safeOrderId} \${totalVal} \${safeMerchantName} \${safeCustName} \${safeCustPhone}">
+                      <td class="px-4 py-3.5 text-xs text-slate-500 dark:text-zinc-400 font-mono">\${safeTimestamp}</td>
+                      <td class="px-4 py-3.5 text-sm font-semibold text-slate-800 dark:text-zinc-200">\${safeMerchantName}</td>
                       <td class="px-4 py-3.5 text-xs text-slate-600 dark:text-zinc-300 font-mono">
                         <div class="flex flex-col">
-                          <span class="font-semibold text-slate-800 dark:text-zinc-200 font-mono text-[11px]">\${tx.orderId}</span>
-                          <span class="text-[10px] font-mono text-slate-400 dark:text-zinc-500 mt-0.5">Inv: \${tx.id}</span>
-                          \${custName ? \`<span class="text-[10px] text-slate-600 dark:text-zinc-400 font-medium mt-0.5 truncate max-w-[180px]">👤 \${custName}</span>\` : ''}
-                          \${tx.gofoodTransactionId ? \`<span class="text-[9.5px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 truncate max-w-[150px]">GF: \${tx.gofoodTransactionId.length > 16 ? tx.gofoodTransactionId.slice(0, 8) + '...' + tx.gofoodTransactionId.slice(-4) : tx.gofoodTransactionId}</span>\` : ''}
+                          <span class="font-semibold text-slate-800 dark:text-zinc-200 font-mono text-[11px]">\${safeOrderId}</span>
+                          <span class="text-[10px] font-mono text-slate-400 dark:text-zinc-500 mt-0.5">Inv: \${safeId}</span>
+                          \${safeCustName ? \`<span class="text-[10px] text-slate-600 dark:text-zinc-400 font-medium mt-0.5 truncate max-w-[180px]">👤 \${safeCustName}</span>\` : ''}
+                          \${safeGfShort ? \`<span class="text-[9.5px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 truncate max-w-[150px]">GF: \${safeGfShort}</span>\` : ''}
                         </div>
                       </td>
                       <td class="px-4 py-3.5 text-sm text-right text-slate-800 dark:text-zinc-200 font-mono">
@@ -1141,35 +1160,35 @@ export function TransactionsPage({ merchants, transactions, currentUser, activeM
                       </td>
                       <td class="px-4 py-3.5 text-xs text-center">
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold \${badgeClass}">
-                          \${tx.status}
+                          \${safeStatus}
                         </span>
                       </td>
                       <td class="px-4 py-3.5 text-xs text-center font-mono text-slate-500 dark:text-zinc-400">
-                        \${tx.webhookStatus}
+                        \${safeWebhookStatus}
                       </td>
                       <td class="px-4 py-3.5 text-xs text-center">
                         \${tx.status === 'PAID' ? \`
                           <button class="p-1 rounded bg-slate-50 border border-slate-200 dark:bg-zinc-800 dark:border-zinc-700 text-sky-600 dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-zinc-700/60 focus-visible:ring-2 focus-visible:ring-sky-500 btn-resend-webhook"
-                                  data-id="\${tx.id}"
+                                  data-id="\${safeId}"
                                   title="Resend webhook success payload">
                             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 7.89H17.75" /></svg>
                           </button>
                         \` : (tx.status === 'PENDING' || tx.status === 'EXPIRED') ? \`
                           <div class="inline-flex items-center justify-center gap-1.5">
                             <button class="inline-flex items-center justify-center p-1 rounded bg-slate-50 border border-slate-200 dark:bg-zinc-800 dark:border-zinc-700 text-emerald-600 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-700/60 transition-colors btn-reconcile-tx focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
-                                    data-id="\${tx.id}"
-                                    data-amount="\${tx.totalAmount}"
+                                    data-id="\${safeId}"
+                                    data-amount="\${totalVal}"
                                     title="Rekonsiliasi / Konfirmasi Manual (ID GoBiz)">
                               <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                             </button>
                             \${tx.status === 'PENDING' ? \`
-                            <a href="/pay/\${tx.id}" target="_blank"
+                            <a href="/pay/\${safeId}" target="_blank"
                                class="inline-flex items-center justify-center p-1 rounded bg-slate-50 border border-slate-200 dark:bg-zinc-800 dark:border-zinc-700 text-sky-600 dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-zinc-700/60 focus-visible:ring-2 focus-visible:ring-sky-500"
                                title="Open payment page">
                               <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
                             </a>
                             <button class="inline-flex items-center justify-center p-1 rounded bg-slate-50 border border-slate-200 dark:bg-zinc-800 dark:border-zinc-700 text-slate-500 hover:text-sky-600 dark:text-zinc-400 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-zinc-700/60 transition-colors btn-copy-payment-link focus-visible:ring-2 focus-visible:ring-sky-500"
-                                    data-id="\${tx.id}"
+                                    data-id="\${safeId}"
                                     title="Copy payment link">
                               <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                             </button>
@@ -1187,30 +1206,30 @@ export function TransactionsPage({ merchants, transactions, currentUser, activeM
 
                   mobileHtml += \`
                     <div class="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-4 shadow-sm flex flex-col gap-3 tx-card"
-                         data-merchant="\${tx.merchantId}"
-                         data-merchant-name="\${tx.merchantName}"
-                         data-status="\${tx.status}"
-                         data-amount="\${tx.totalAmount}"
-                         data-timestamp="\${tx.timestamp}"
-                         data-order-id="\${tx.orderId}"
-                         data-invoice-id="\${tx.id}"
-                         data-search-term="\${tx.id} \${tx.orderId} \${tx.totalAmount} \${tx.merchantName} \${custName} \${custPhone}">
+                         data-merchant="\${safeMerchantId}"
+                         data-merchant-name="\${safeMerchantName}"
+                         data-status="\${safeStatus}"
+                         data-amount="\${totalVal}"
+                         data-timestamp="\${safeTimestamp}"
+                         data-order-id="\${safeOrderId}"
+                         data-invoice-id="\${safeId}"
+                         data-search-term="\${safeId} \${safeOrderId} \${totalVal} \${safeMerchantName} \${safeCustName} \${safeCustPhone}">
                       <div class="flex justify-between items-start">
                         <div class="flex flex-col">
-                          <span class="text-[10px] font-mono text-slate-400 dark:text-zinc-500">\${tx.timestamp}</span>
-                          <span class="font-semibold text-xs text-slate-900 dark:text-zinc-100 mt-0.5">\${tx.merchantName}</span>
+                          <span class="text-[10px] font-mono text-slate-400 dark:text-zinc-500">\${safeTimestamp}</span>
+                          <span class="font-semibold text-xs text-slate-900 dark:text-zinc-100 mt-0.5">\${safeMerchantName}</span>
                         </div>
                         <span class="px-2 py-0.5 rounded text-[10px] font-semibold \${badgeClass}">
-                          \${tx.status}
+                          \${safeStatus}
                         </span>
                       </div>
 
                       <div class="border-t border-slate-100 dark:border-zinc-800/60 pt-2.5 flex items-center justify-between">
                         <div class="flex flex-col">
                           <span class="text-[10px] text-slate-400 dark:text-zinc-500">Order & Invoice ID</span>
-                          <span class="font-mono text-xs text-slate-800 dark:text-zinc-200 mt-0.5">\${tx.orderId} <span class="text-slate-400">/</span> \${tx.id}</span>
-                          \${custName ? \`<span class="text-[10.5px] text-slate-600 dark:text-zinc-400 font-medium mt-0.5">👤 \${custName}</span>\` : ''}
-                          \${tx.gofoodTransactionId ? \`<span class="text-[9.5px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">GF: \${tx.gofoodTransactionId}</span>\` : ''}
+                          <span class="font-mono text-xs text-slate-800 dark:text-zinc-200 mt-0.5">\${safeOrderId} <span class="text-slate-400">/</span> \${safeId}</span>
+                          \${safeCustName ? \`<span class="text-[10.5px] text-slate-600 dark:text-zinc-400 font-medium mt-0.5">👤 \${safeCustName}</span>\` : ''}
+                          \${safeGfFull ? \`<span class="text-[9.5px] font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">GF: \${safeGfFull}</span>\` : ''}
                         </div>
                         <div class="text-right">
                           <span class="text-[10px] text-slate-400 dark:text-zinc-500 block">Total Amount</span>
@@ -1223,30 +1242,30 @@ export function TransactionsPage({ merchants, transactions, currentUser, activeM
                       <div class="border-t border-slate-100 dark:border-zinc-800/60 pt-2.5 flex items-center justify-between text-xs">
                         <div class="flex items-center gap-1.5">
                           <span class="text-[10px] text-slate-400 dark:text-zinc-500">Webhook:</span>
-                          <span class="text-[10px] font-semibold \${mobWebStatusColor}">\${tx.webhookStatus}</span>
+                          <span class="text-[10px] font-semibold \${mobWebStatusColor}">\${safeWebhookStatus}</span>
                         </div>
                         \${tx.status === 'PAID' ? \`
                           <button class="p-1 rounded bg-slate-50 border border-slate-200 dark:bg-zinc-800 dark:border-zinc-700 text-sky-600 dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-zinc-700/60 focus-visible:ring-2 focus-visible:ring-sky-500 btn-resend-webhook"
-                                  data-id="\${tx.id}"
+                                  data-id="\${safeId}"
                                   title="Resend webhook success payload">
                             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 7.89H17.75" /></svg>
                           </button>
                         \` : (tx.status === 'PENDING' || tx.status === 'EXPIRED') ? \`
                           <div class="flex gap-1.5">
                             <button class="p-1 rounded bg-slate-50 border border-slate-200 dark:bg-zinc-800 dark:border-zinc-700 text-emerald-600 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-zinc-700/60 focus-visible:ring-2 focus-visible:ring-emerald-500 btn-reconcile-tx cursor-pointer"
-                                    data-id="\${tx.id}"
-                                    data-amount="\${tx.totalAmount}"
+                                    data-id="\${safeId}"
+                                    data-amount="\${totalVal}"
                                     title="Rekonsiliasi / Konfirmasi Manual (ID GoBiz)">
                               <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                             </button>
                             \${tx.status === 'PENDING' ? \`
-                            <a href="/pay/\${tx.id}" target="_blank"
+                            <a href="/pay/\${safeId}" target="_blank"
                                class="p-1 rounded bg-slate-50 border border-slate-200 dark:bg-zinc-800 dark:border-zinc-700 text-sky-600 dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-zinc-700/60 focus-visible:ring-2 focus-visible:ring-sky-500"
                                title="Open payment page">
                               <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
                             </a>
                             <button class="p-1 rounded bg-slate-50 border border-slate-200 dark:bg-zinc-800 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-700/60 focus-visible:ring-2 focus-visible:ring-sky-500 btn-copy-payment-link"
-                                    data-id="\${tx.id}"
+                                    data-id="\${safeId}"
                                     title="Copy payment link">
                               <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                             </button>

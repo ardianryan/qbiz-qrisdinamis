@@ -75,10 +75,48 @@ async function resolveDuitkuKeyAndMerchant(
     }
   }
 
-  // 3. Fallback: check environment secret
-  const envSecret = Deno.env.get('DUITKU_API_KEY') || Deno.env.get('API_KEY') || 'qbiz_duitku_key_2026';
-  if (md5(`${merchantCode}${merchantOrderId}${amount}${envSecret}`) === sig) {
+  // 3. Fallback: check explicitly configured environment secret only (never use hardcoded secret)
+  const envSecret = Deno.env.get('DUITKU_API_KEY') || Deno.env.get('API_KEY');
+  if (envSecret && md5(`${merchantCode}${merchantOrderId}${amount}${envSecret}`) === sig) {
     return { isValid: true, matchedKey: envSecret };
+  }
+
+  return { isValid: false, error: 'Signature mismatch' };
+}
+
+/**
+ * Validates Duitku transactionStatus MD5 signature: md5(merchantCode + merchantOrderId + apiKey)
+ */
+async function resolveDuitkuStatusAuth(
+  merchantCode: string,
+  merchantOrderId: string,
+  incomingSignature: string
+): Promise<{ isValid: boolean; merchantId?: string; userId?: string; error?: string }> {
+  const sig = (incomingSignature || '').trim().toLowerCase();
+  if (!sig) {
+    return { isValid: false, error: 'Signature is missing' };
+  }
+
+  const activeKeys = await db.select().from(apiKeys).where(eq(apiKeys.status, 'ACTIVE'));
+  for (const k of activeKeys) {
+    if (md5(`${merchantCode}${merchantOrderId}${k.key}`) === sig) {
+      return { isValid: true, merchantId: k.merchantId || undefined, userId: k.userId };
+    }
+  }
+
+  const userList = await db.select().from(users);
+  for (const u of userList) {
+    if (u.apiKey && md5(`${merchantCode}${merchantOrderId}${u.apiKey}`) === sig) {
+      return { isValid: true, merchantId: u.merchantId || undefined, userId: u.id };
+    }
+    if (u.webhookSecret && md5(`${merchantCode}${merchantOrderId}${u.webhookSecret}`) === sig) {
+      return { isValid: true, merchantId: u.merchantId || undefined, userId: u.id };
+    }
+  }
+
+  const envSecret = Deno.env.get('DUITKU_API_KEY') || Deno.env.get('API_KEY');
+  if (envSecret && md5(`${merchantCode}${merchantOrderId}${envSecret}`) === sig) {
+    return { isValid: true };
   }
 
   return { isValid: false, error: 'Signature mismatch' };
@@ -186,15 +224,27 @@ duitkuAdapter.post('/webapi/api/merchant/transactionStatus', async (c) => {
   const merchantOrderId = (body.merchantOrderId || body.merchant_order_id || '').toString().trim();
   const signature = (body.signature || '').toString().trim();
 
-  if (!merchantCode || !merchantOrderId) {
+  if (!merchantCode || !merchantOrderId || !signature) {
     return c.json({
       statusCode: '01',
-      statusMessage: 'merchantCode and merchantOrderId are required'
+      statusMessage: 'merchantCode, merchantOrderId, and signature are required'
     }, 400);
   }
 
-  // Find invoice by merchantOrderId
-  const matched = await db.select().from(invoices).where(eq(invoices.orderId, merchantOrderId));
+  const auth = await resolveDuitkuStatusAuth(merchantCode, merchantOrderId, signature);
+  if (!auth.isValid) {
+    return c.json({
+      statusCode: '01',
+      statusMessage: 'Bad Signature: ' + (auth.error || 'Authentication failed')
+    }, 401);
+  }
+
+  // Find invoice by merchantOrderId (scoped to merchant if key is merchant-bound)
+  const conditions = [eq(invoices.orderId, merchantOrderId)];
+  if (auth.merchantId) {
+    conditions.push(eq(invoices.merchantId, auth.merchantId));
+  }
+  const matched = await db.select().from(invoices).where(and(...conditions));
   if (matched.length === 0) {
     return c.json({
       statusCode: '01',
