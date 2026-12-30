@@ -171,13 +171,13 @@ msg_info "Configuring QBiz System Banner"
 cat >/etc/profile.d/00_lxc-details.sh <<'EOF'
 [ -z "${SSH_CONNECTION:-}${SSH_TTY:-}" ] && [ -t 1 ] && printf '\033[3J\033[H\033[2J'
 echo ""
-echo -e "\e[1;36m   ____  ____  _       ____        __\e[0m"
-echo -e "\e[1;36m  / __ \/ __ )(_)___  / __ \____ _/ /____ _      ______ ___  __\e[0m"
-echo -e "\e[1;36m / / / / __  / /_  / / /_/ / __ `/ __/ _ \ | /| / / __ `/ / / /\e[0m"
-echo -e "\e[1;36m/ /_/ / /_/ / / / /_/ ____/ /_/ / /_/  __/ |/ |/ / /_/ / /_/ /\e[0m"
-echo -e "\e[1;36m\___\_\____/_/ /___/_/    \__,_/\__/\___/|__/|__/\__,_/\__, /\e[0m"
-echo -e "\e[1;36m                                                      /____/\e[0m"
-echo -e "\e[1;33m       ⚡ QBiz Gateway Hub — Dynamic QRIS & Mutation Engine\e[0m"
+printf '\e[1;36m%s\e[0m\n' '   ____  ____  _       ____        __'
+printf '\e[1;36m%s\e[0m\n' '  / __ \/ __ )(_)___  / __ \____ _/ /____ _      ______ ___  __'
+printf '\e[1;36m%s\e[0m\n' ' / / / / __  / /_  / / /_/ / __ `/ __/ _ \ | /| / / __ `/ / / /'
+printf '\e[1;36m%s\e[0m\n' '/ /_/ / /_/ / / / /_/ ____/ /_/ / /_/  __/ |/ |/ / /_/ / /_/ /'
+printf '\e[1;36m%s\e[0m\n' '\___\_\____/_/ /___/_/    \__,_/\__/\___/|__/|__/\__,_/\__, /'
+printf '\e[1;36m%s\e[0m\n' '                                                      /____/'
+printf '\e[1;33m%s\e[0m\n' '       ⚡ QBiz Gateway Hub — Dynamic QRIS & Mutation Engine'
 echo ""
 echo -e "  \e[32m🌐 Engine     :\e[0m QBiz Payment Gateway Hub"
 echo -e "  \e[32m📦 Repository :\e[0m https://github.com/ardianryan/qbiz-qrisdinamis"

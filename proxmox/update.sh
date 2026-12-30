@@ -108,7 +108,10 @@ NEW_HASH=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 # Step 3: Pre-cache Deno Dependencies
 echo -e "[3/5] Pre-caching Deno dependencies..."
 if command -v deno >/dev/null 2>&1; then
-    deno cache main.tsx
+    if ! deno cache main.tsx; then
+        echo -e "${YW}Cache mismatch detected, refreshing Deno dependency cache...${CL}"
+        deno cache --reload main.tsx
+    fi
 else
     echo -e "${RD}Warning: Deno runtime binary not found in PATH.${CL}"
 fi
@@ -116,7 +119,17 @@ fi
 # Step 4: Run Database Migrations
 echo -e "[4/5] Applying database schema migrations..."
 if command -v deno >/dev/null 2>&1; then
-    deno task db:migrate || true
+    if ! deno task db:migrate; then
+        echo -e "${YW}Retrying migration with refreshed Deno metadata cache...${CL}"
+        deno run -A --env --reload db/migrate.ts || {
+            echo -e "${YW}⚠ Warning: Migration exited with an error. Check logs after restart.${CL}"
+        }
+    fi
+fi
+
+# Warn if WEBHOOK_SECRET is missing in .env (v1.4.6+ removed hardcoded fallback)
+if [ -f "$APP_DIR/.env" ] && ! grep -q '^WEBHOOK_SECRET=.\+' "$APP_DIR/.env"; then
+    echo -e "${YW}⚠ Note: WEBHOOK_SECRET is not set in .env. Set it (or per-user webhookSecret) for outgoing POS webhooks.${CL}"
 fi
 
 # Step 5: Restart Service
@@ -128,13 +141,13 @@ if [ -d "/etc/profile.d" ]; then
     cat >/etc/profile.d/00_lxc-details.sh <<'EOF'
 [ -z "${SSH_CONNECTION:-}${SSH_TTY:-}" ] && [ -t 1 ] && printf '\033[3J\033[H\033[2J'
 echo ""
-echo -e "\e[1;36m   ____  ____  _       ____        __\e[0m"
-echo -e "\e[1;36m  / __ \/ __ )(_)___  / __ \____ _/ /____ _      ______ ___  __\e[0m"
-echo -e "\e[1;36m / / / / __  / /_  / / /_/ / __ `/ __/ _ \ | /| / / __ `/ / / /\e[0m"
-echo -e "\e[1;36m/ /_/ / /_/ / / / /_/ ____/ /_/ / /_/  __/ |/ |/ / /_/ / /_/ /\e[0m"
-echo -e "\e[1;36m\___\_\____/_/ /___/_/    \__,_/\__/\___/|__/|__/\__,_/\__, /\e[0m"
-echo -e "\e[1;36m                                                      /____/\e[0m"
-echo -e "\e[1;33m       ⚡ QBiz Gateway Hub — Dynamic QRIS & Mutation Engine\e[0m"
+printf '\e[1;36m%s\e[0m\n' '   ____  ____  _       ____        __'
+printf '\e[1;36m%s\e[0m\n' '  / __ \/ __ )(_)___  / __ \____ _/ /____ _      ______ ___  __'
+printf '\e[1;36m%s\e[0m\n' ' / / / / __  / /_  / / /_/ / __ `/ __/ _ \ | /| / / __ `/ / / /'
+printf '\e[1;36m%s\e[0m\n' '/ /_/ / /_/ / / / /_/ ____/ /_/ / /_/  __/ |/ |/ / /_/ / /_/ /'
+printf '\e[1;36m%s\e[0m\n' '\___\_\____/_/ /___/_/    \__,_/\__/\___/|__/|__/\__,_/\__, /'
+printf '\e[1;36m%s\e[0m\n' '                                                      /____/'
+printf '\e[1;33m%s\e[0m\n' '       ⚡ QBiz Gateway Hub — Dynamic QRIS & Mutation Engine'
 echo ""
 echo -e "  \e[32m🌐 Engine     :\e[0m QBiz Payment Gateway Hub"
 echo -e "  \e[32m📦 Repository :\e[0m https://github.com/ardianryan/qbiz-qrisdinamis"
