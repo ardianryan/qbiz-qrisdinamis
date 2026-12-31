@@ -221,7 +221,13 @@ export async function verifyPassword(password: string, storedHash: string): Prom
     const saltHex = parts[2];
     const expectedHashHex = parts[3];
 
-    const saltBytes = new Uint8Array(saltHex.match(/.{1,2}/g)!.map(byte => parseInt(byte, 16)));
+    if (!Number.isFinite(iterations) || iterations <= 0 || !saltHex || !/^[0-9a-fA-F]+$/.test(saltHex) || saltHex.length % 2 !== 0) {
+      return false;
+    }
+
+    const saltMatches = saltHex.match(/.{1,2}/g);
+    if (!saltMatches) return false;
+    const saltBytes = new Uint8Array(saltMatches.map(byte => parseInt(byte, 16)));
     const encoder = new TextEncoder();
 
     const keyMaterial = await crypto.subtle.importKey(

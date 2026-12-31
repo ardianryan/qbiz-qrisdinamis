@@ -2,6 +2,28 @@
 
 All notable changes to the **QBiz Gateway Hub** project will be documented in this file. The versioning scheme follows [Semantic Versioning (SemVer)](https://semver.org/).
 
+## [1.4.7] - 2027-01-01
+
+### Security
+- **Checkout Redirect & XSS Protection**:
+  - Validated `redirect_url` protocol (`http:` / `https:` only) and `callback_url` via `isValidOutboundUrl()` on `POST /api/v1/invoices`.
+  - Added `isSafeRedirectUrl()` guard in `Checkout.tsx` before performing `window.location.href` redirects.
+- **Public Status & SSE Data Minimization**:
+  - Removed `callbackUrl` from public `/api/v1/invoices/:id/status` responses, `/api/v1/invoices/:id/sse` payloads, and `sseBroker.publishInvoiceUpdate` events to prevent exposing merchant webhook URLs or query-string tokens to end customers.
+  - Removed the `|| data.callbackUrl` browser redirect fallback in `Checkout.tsx`.
+- **SSRF & Input Validation Hardening**:
+  - Added `redirect: 'error'` on `POST /api/v1/developer/test-webhook` outbound `fetch()`.
+  - Added minimum validation on `POST /api/v1/users` (non-empty name, email format, password length >= 6, and role whitelist).
+  - Validated `themeColor` hex format (`#RGB` / `#RRGGBB`) in `src/renderer.tsx` before injecting into `<style>`.
+  - Guarded PBKDF2 `iterations` and `saltHex` parsing in `verifyPassword()` (`src/middleware/auth.ts`) against malformed hashes.
+
+### Fixed
+- **Proxmox Updater & MOTD Banner**:
+  - Fixed backtick evaluation in `/etc/profile.d/00_lxc-details.sh` ASCII banner (`proxmox/update.sh`, `proxmox/install/qbiz-install.sh`).
+  - Added automatic `--reload` retry for Deno cache and DB migrations in `proxmox/update.sh`, plus `.env` `WEBHOOK_SECRET` check warning.
+
+---
+
 ## [1.4.6] - 2026-12-30
 
 ### Security

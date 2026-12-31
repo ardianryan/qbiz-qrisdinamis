@@ -1063,11 +1063,22 @@ app.post('/api/v1/settings/cache-flush', requireRole(['SUPER_ADMIN']), (c) => {
 app.post('/api/v1/users', requireRole(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADMIN', 'MERCHANT']), async (c) => {
   const currentUser = (c as any).get('user') as UserSession;
   const body = await c.req.parseBody();
-  const name = body.name as string;
-  const email = body.email as string;
-  const password = body.password as string;
-  const role = body.role as any;
+  const name = String(body.name || '').trim();
+  const email = String(body.email || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  const role = String(body.role || '').trim() as any;
   const merchantId = (body.merchantId as string) || null;
+
+  const allowedRoles = new Set(['SUPER_ADMIN', 'ADMIN', 'REGIONAL_ADMIN', 'MERCHANT', 'MERCHANT_EMPLOYEE']);
+  if (!name || !email || !email.includes('@')) {
+    return c.text('Invalid user name or email address', 400);
+  }
+  if (password.length < 6) {
+    return c.text('Password must be at least 6 characters long', 400);
+  }
+  if (!allowedRoles.has(role)) {
+    return c.text('Invalid user role', 400);
+  }
 
   // 1. Validate role mapping security
   if (currentUser.role === 'ADMIN') {
@@ -1939,6 +1950,7 @@ app.post('/api/v1/developer/test-webhook', requireRole(['SUPER_ADMIN', 'ADMIN', 
       method: 'POST',
       headers,
       body: payloadStr,
+      redirect: 'error',
       signal: AbortSignal.timeout(5000)
     });
     return c.json({ success: true, status: res.status });
@@ -2186,8 +2198,25 @@ app.post('/api/v1/invoices', invoiceApiRateLimiter, async (c) => {
   const body = await c.req.json();
   const orderId = body.order_id;
   const amount = Number(body.amount);
-  const callbackUrl = body.callback_url;
-  const redirectUrl = body.redirect_url || body.redirectUrl;
+  const rawCallbackUrl = body.callback_url ? String(body.callback_url).trim() : null;
+  const rawRedirectUrl = (body.redirect_url || body.redirectUrl) ? String(body.redirect_url || body.redirectUrl).trim() : null;
+
+  if (rawCallbackUrl && !isValidOutboundUrl(rawCallbackUrl)) {
+    return c.json({ error: 'Invalid or prohibited callback_url. Must be a valid public HTTP/HTTPS URL.' }, 400);
+  }
+  let redirectUrl: string | null = null;
+  if (rawRedirectUrl) {
+    try {
+      const parsedRedirect = new URL(rawRedirectUrl);
+      if (parsedRedirect.protocol !== 'http:' && parsedRedirect.protocol !== 'https:') {
+        return c.json({ error: 'Invalid redirect_url protocol. Only http and https are allowed.' }, 400);
+      }
+      redirectUrl = rawRedirectUrl;
+    } catch (_) {
+      return c.json({ error: 'Invalid redirect_url format.' }, 400);
+    }
+  }
+  const callbackUrl = rawCallbackUrl;
   
   // Scoped Merchant Resolution: If key is strictly bound to a merchant, auto-assign it!
   const rawMerchantId = body.merchant_id;
@@ -2385,7 +2414,7 @@ app.post('/api/v1/sandbox/simulate-payment', requireRole(['SUPER_ADMIN', 'ADMIN'
       status: 'PAID',
       paidAt: paidAt.toISOString(),
       amount: invoice.totalAmount,
-      redirectUrl: invoice.redirectUrl || invoice.callbackUrl
+      redirectUrl: invoice.redirectUrl || null
     });
 
     if (invoice.merchantId) {
@@ -2558,7 +2587,7 @@ app.get('/api/v1/invoices/:id/status', invoiceStatusRateLimiter, async (c) => {
           status: 'PAID',
           paidAt: paidAt.toISOString(),
           amount: invoice.totalAmount,
-          redirectUrl: invoice.redirectUrl || invoice.callbackUrl
+          redirectUrl: invoice.redirectUrl || null
         });
 
         sseBroker.publishTransactionUpdate({
@@ -2580,8 +2609,7 @@ app.get('/api/v1/invoices/:id/status', invoiceStatusRateLimiter, async (c) => {
     return c.json({ 
       status, 
       gofoodTransactionId: matchedGofoodTxId,
-      callbackUrl: invoice.callbackUrl,
-      redirectUrl: invoice.redirectUrl 
+      redirectUrl: invoice.redirectUrl || null
     });
   } catch (err: any) {
     return c.json({ error: err.message }, 500);
@@ -2723,7 +2751,7 @@ app.post('/api/v1/invoices/:id/reconcile', async (c) => {
       status: 'PAID',
       paidAt: txTime,
       amount: invoice.totalAmount,
-      redirectUrl: invoice.redirectUrl || invoice.callbackUrl
+      redirectUrl: invoice.redirectUrl || null
     });
 
     if (invoice.merchantId) {
@@ -2778,8 +2806,7 @@ app.get('/api/v1/invoices/:id/sse', async (c) => {
         status: currentStatus,
         paidAt: invoice.paidAt ? invoice.paidAt.toISOString() : null,
         totalAmount: invoice.totalAmount,
-        callbackUrl: invoice.callbackUrl,
-        redirectUrl: invoice.redirectUrl
+        redirectUrl: invoice.redirectUrl || null
       })
     });
 
@@ -2925,7 +2952,7 @@ const handleHealthCheck = async (c: any) => {
 
   return c.json({
     status: isHealthy ? 'healthy' : 'degraded',
-    version: 'v1.4.6',
+    version: 'v1.4.7',
     timestamp: new Date().toISOString(),
     uptime_seconds: uptimeSeconds,
     database: {

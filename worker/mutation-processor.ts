@@ -115,7 +115,7 @@ export async function processIncomingMutations(merchantId: string, transactionLi
         status: 'PAID',
         paidAt: txTime,
         amount: matchedInvoice.totalAmount,
-        redirectUrl: matchedInvoice.redirectUrl || matchedInvoice.callbackUrl
+        redirectUrl: matchedInvoice.redirectUrl || null
       });
 
       sseBroker.publishTransactionUpdate({

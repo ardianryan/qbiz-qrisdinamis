@@ -24,7 +24,8 @@ export const renderer = reactRenderer(async ({ children, title, ...props }: any)
   const appName = props.appName || settings.appName || 'QBiz Gateway';
   const appFaviconUrl = props.appFaviconUrl || settings.appFaviconUrl || '';
   const appTagline = props.appTagline || settings.appTagline || 'Dynamic QRIS Hub';
-  const themeColor = props.themeColor || settings.themeColor || '#0284c7';
+  const rawThemeColor = String(props.themeColor || settings.themeColor || '#0284c7').trim();
+  const themeColor = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(rawThemeColor) ? rawThemeColor : '#0284c7';
   const appleTouchIconUrl = props.appleTouchIconUrl || settings.appleTouchIconUrl || '';
   const pwaEnabled = props.pwaEnabled !== undefined ? props.pwaEnabled : (settings.pwaEnabled !== undefined ? settings.pwaEnabled : true);
   const rgb = hexToRgb(themeColor);

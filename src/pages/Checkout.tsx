@@ -545,6 +545,16 @@ export function CheckoutPage({ invoice, merchant, qrSvgHtml }: CheckoutPageProps
               // --- 2. REAL-TIME SERVER-SENT EVENTS (SSE) & POLLING FALLBACK ---
               let eventSource = null;
 
+              function isSafeRedirectUrl(rawUrl) {
+                if (!rawUrl || typeof rawUrl !== 'string') return false;
+                try {
+                  const parsed = new URL(rawUrl, window.location.origin);
+                  return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+                } catch (_err) {
+                  return false;
+                }
+              }
+
               function handlePaymentSuccess(data) {
                 clearInterval(timerInterval);
                 if (statusInterval) clearInterval(statusInterval);
@@ -554,8 +564,8 @@ export function CheckoutPage({ invoice, merchant, qrSvgHtml }: CheckoutPageProps
                 }
                 if (successOverlay) successOverlay.style.display = 'flex';
                 
-                const targetRedirect = data.redirectUrl || data.callbackUrl;
-                if (targetRedirect) {
+                const targetRedirect = data.redirectUrl;
+                if (isSafeRedirectUrl(targetRedirect)) {
                   setTimeout(() => {
                     window.location.href = targetRedirect;
                   }, 2500);
@@ -628,8 +638,8 @@ export function CheckoutPage({ invoice, merchant, qrSvgHtml }: CheckoutPageProps
                           clearInterval(statusInterval);
                           if (successOverlay) successOverlay.style.display = 'flex';
                           
-                          const targetRedirect = data.redirectUrl || data.callbackUrl;
-                          if (targetRedirect) {
+                          const targetRedirect = data.redirectUrl;
+                          if (isSafeRedirectUrl(targetRedirect)) {
                             setTimeout(() => {
                               window.location.href = targetRedirect;
                             }, 3000);
